@@ -216,7 +216,9 @@
 
   // ===== the wooden ledges are real ground now: one-way platforms =====
   // you can jump up through them, land on top, walk along and drop off the edge
-  let platforms = [];
+  let platforms = [], platGround = -1, platHero = -1;
+  // a ledge keeps its height above the floor, so it stays right if the HUD resizes the arena
+  function pTop(pl) { return groundY - pl.h; }
   function buildPlatforms() {
     const s = spriteScale();
     const heroH = (SPR.heroIdle.height || 169) * s;
@@ -226,17 +228,18 @@
     const mk = (cx, hgt) => {
       const x1 = Math.max(16, Math.round(cx - pw / 2));
       const x2 = Math.min(W - 16, Math.round(cx + pw / 2));
-      return { x1, x2, top: Math.round(groundY - hgt), th: Math.round(Math.max(12, Math.min(22, 14 * s + 7))) };
+      return { x1, x2, h: hgt, th: Math.round(Math.max(12, Math.min(22, 14 * s + 7))) };
     };
     platforms = [mk(W * 0.26, hi), mk(W * 0.74, lo)];
     if (W >= 900) platforms.push(mk(W * 0.5, Math.min(128, Math.round(hi * 1.06))));
+    platGround = groundY; platHero = SPR.heroIdle.height;
   }
   // the highest surface at or below `fromZ` under this x (0 = the floor)
   function supportAt(x, fromZ) {
     let best = 0;
     for (const pl of platforms) {
       if (x < pl.x1 - 10 || x > pl.x2 + 10) continue;
-      const lvl = groundY - pl.top;
+      const lvl = pl.h;
       if (lvl <= fromZ + 1 && lvl > best) best = lvl;
     }
     return best;
@@ -752,6 +755,7 @@
 
   function update(dt) {
     t += dt;
+    if (platGround !== groundY || platHero !== SPR.heroIdle.height) buildPlatforms();
     if (flash.a > 0) flash.a = Math.max(0, flash.a - dt * 1.4);
     if (shakeT > 0) { shakeT = Math.max(0, shakeT - dt); if (!shakeT) shakeMag = 0; }
     if (paused || over) return;
@@ -862,7 +866,7 @@
   // the ledges themselves, drawn in the same wood as the shelves in the dungeon art
   function drawPlatforms(list, shadowsOnly) {
     for (const pl of list) {
-      const w = pl.x2 - pl.x1, h = pl.th, x = pl.x1, y = pl.top;
+      const w = pl.x2 - pl.x1, h = pl.th, x = pl.x1, y = pTop(pl);
       if (shadowsOnly) {
         ctx.save();
         const sg = ctx.createLinearGradient(0, groundY - 30, 0, groundY + 6);
@@ -1099,7 +1103,7 @@
     drawPlatforms(platforms, true);
     // a ledge the hero is standing under is drawn in front of him, so he passes behind it
     const underPlat = pl => {
-      const lvl = groundY - pl.top;
+      const lvl = pl.h;
       const inside = (x, z) => x > pl.x1 - 6 && x < pl.x2 + 6 && z < lvl - 8;
       return inside(player.x, player.z) || !!(enemy && enemy.hp > 0 && inside(enemy.x, enemy.z));
     };
