@@ -57,8 +57,23 @@
   @keyframes slotFire { 0% { transform: scale(1); } 16% { transform: scale(1.16); } 55% { transform: scale(0.97); } 100% { transform: scale(1); } }
   .slot.fire { animation: slotFire .5s ease-out; border-color: var(--ac, #fff) !important; box-shadow: 0 0 0 2px var(--ac, #fff), 0 0 26px var(--ac, #fff); }
 
-  #loot-modal, #over-modal { position: fixed; inset: 0; background: rgba(4,7,14,0.85); display: none; align-items: center; justify-content: center; padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 30; overflow: hidden; }
-  #loot-modal.open, #over-modal.open { display: flex; }
+  #loot-modal, #over-modal, #help-modal { position: fixed; inset: 0; background: rgba(4,7,14,0.85); display: none; align-items: center; justify-content: center; padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 30; overflow: hidden; }
+  #loot-modal.open, #over-modal.open, #help-modal.open { display: flex; }
+
+  /* the small row that sits in the band above the arena: pause, sound, how-to-play */
+  #topbar { position: absolute; display: flex; gap: 6px; z-index: 14; pointer-events: auto; }
+  .mini { width: 36px; height: 36px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 15px; font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; touch-action: manipulation; }
+  .mini:active { transform: scale(0.94); background: rgba(255,255,255,0.18); }
+  .mini.off { opacity: 0.5; }
+  #hint { position: absolute; z-index: 13; left: 50%; transform: translateX(-50%); font-size: clamp(10px, 2.5vw, 12px); color: var(--muted); white-space: nowrap; pointer-events: none; text-align: center; display: none; }
+  #pause-veil { position: fixed; inset: 0; z-index: 26; background: rgba(4,7,14,0.72); display: none; align-items: center; justify-content: center; cursor: pointer; }
+  #pause-veil.open { display: flex; }
+  .veil-box { text-align: center; font-size: clamp(18px, 5vw, 26px); font-weight: 900; color: var(--gold); }
+  .veil-box span { display: block; margin-top: 8px; font-size: clamp(11px, 2.8vw, 13px); font-weight: 700; color: var(--muted); }
+  .help-list { margin: 0 0 12px; padding-inline-start: 20px; font-size: 13px; line-height: 1.95; }
+  .help-list li { margin-bottom: 2px; }
+  .help-list b { color: var(--gold); }
+  .btn.jump { width: auto; padding: 0 clamp(10px, 2vw, 16px); font-size: clamp(12px, 2.4vw, 14px); }
   .box { width: 100%; max-width: 520px; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; background: #0f172a; border: 1px solid rgba(255,255,255,0.18); border-radius: 18px; padding: clamp(12px, 2.4vh, 18px); }
   .box-t { font-size: 18px; font-weight: 900; color: var(--gold); margin-bottom: 4px; }
   .box-d { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
@@ -100,6 +115,7 @@
     <div class="wave-box">
       <div id="wave-txt" class="wave-t">الموجة 1</div>
       <div id="kills-txt" class="wave-s">المهزومون: 0</div>
+      <div id="best-txt" class="wave-s">أفضل موجة: 1</div>
     </div>
     <div class="card">
       <div class="card-hdr"><span id="e-name-txt">حارس اللهب</span><span id="e-hp-txt">80 / 80</span></div>
@@ -109,6 +125,32 @@
 
   <div id="banner"></div>
 
+  <div id="topbar">
+    <button id="btn-pause" class="mini" title="إيقاف مؤقت" aria-label="إيقاف مؤقت">⏸</button>
+    <button id="btn-mute" class="mini" title="الصوت" aria-label="الصوت">🔊</button>
+    <button id="btn-help" class="mini" title="طريقة اللعب" aria-label="طريقة اللعب">؟</button>
+  </div>
+  <div id="hint">◀ ▶ حركة · نط قفز · ضربة هجوم · 1 2 3 قدرات</div>
+
+  <div id="pause-veil"><div class="veil-box">متوقف مؤقتاً<span>اضغط في أي مكان للمتابعة</span></div></div>
+
+  <div id="help-modal">
+    <div class="box">
+      <div class="box-t">طريقة اللعب</div>
+      <div class="box-d">ساحة القدرات: كل موجة عدو جديد بقدرة مختلفة. اهزمه، وامتص قدرته في جيبك.</div>
+      <ul class="help-list">
+        <li><b>◀ ▶</b> للحركة، و<b>نط</b> للقفز (أو ↑ / W).</li>
+        <li><b>ضربة</b> للهجوم القريب (أو Space).</li>
+        <li><b>1 2 3</b> لتشغيل القدرات، أو اضغط الخانة نفسها باللمس.</li>
+        <li>المنصات الخشبية: انط عليها من تحت، وامشي للحرف عشان تنزل.</li>
+        <li>العدو بينط وراك على المنصة، فخليك في مدى قدراتك.</li>
+        <li>كل قدرة ليها تناغم (+35% ضرر) وتعارض بيقفلها — رتّب جيبك.</li>
+        <li><b>⏸</b> إيقاف مؤقت، <b>🔊</b> الصوت، وأفضل موجة محفوظة عندك.</li>
+      </ul>
+      <button id="btn-help-close" class="restart">يلا نبدأ</button>
+    </div>
+  </div>
+
   <div class="hud-bottom">
     <div class="pad">
       <button id="btn-l" class="btn">◀</button>
@@ -116,7 +158,7 @@
     </div>
     <div class="slots" id="slots"></div>
     <div class="pad">
-      <button id="btn-jump" class="btn">⤒</button>
+      <button id="btn-jump" class="btn jump">نط</button>
       <button id="btn-atk" class="atk">ضربة (Space)</button>
     </div>
   </div>
@@ -191,6 +233,73 @@
   let VW = 0, VH = 0, dprNow = 1, SC = 1, stageX = 0, stageY = 0, stageW = 0, stageH = 0;
   const WORLD_H = 620;
   let paused = false, over = false, wave = 1, kills = 0, pendingLoot = null, bannerTimer = null;
+  let userPaused = false, helpOpen = false;
+
+  // ===== sound: a few synthesized blips, so the game answers a tap; the choice is remembered =====
+  let AC = null, ACgain = null, muted = false;
+  try { muted = localStorage.getItem("sahat_muted") === "1"; } catch (e) {}
+  function ac() {
+    if (muted) return null;
+    if (!AC) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      try { AC = new C(); ACgain = AC.createGain(); ACgain.gain.value = 0.16; ACgain.connect(AC.destination); } catch (e) { AC = null; }
+    }
+    if (AC && AC.state === "suspended") AC.resume();
+    return AC;
+  }
+  function tone(a, f0, f1, dur, type, vol) {
+    const o = a.createOscillator(), g = a.createGain(), t0 = a.currentTime;
+    o.type = type || "square";
+    o.frequency.setValueAtTime(f0, t0);
+    o.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol || 0.4, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(ACgain);
+    o.start(t0); o.stop(t0 + dur + 0.03);
+  }
+  function sfx(name) {
+    const a = ac(); if (!a) return;
+    if (name === "jump") tone(a, 240, 520, 0.13, "square", 0.3);
+    else if (name === "hit") { tone(a, 190, 90, 0.09, "sawtooth", 0.45); tone(a, 760, 260, 0.07, "square", 0.22); }
+    else if (name === "power") tone(a, 430, 980, 0.2, "triangle", 0.4);
+    else if (name === "hurt") tone(a, 300, 110, 0.17, "sawtooth", 0.45);
+    else if (name === "kill") { tone(a, 520, 880, 0.11, "square", 0.35); setTimeout(() => { const b = ac(); if (b) tone(b, 900, 1300, 0.15, "square", 0.3); }, 110); }
+    else if (name === "over") tone(a, 330, 70, 0.55, "sawtooth", 0.4);
+  }
+  function setMuted(v) {
+    muted = !!v;
+    try { localStorage.setItem("sahat_muted", muted ? "1" : "0"); } catch (e) {}
+    const b = document.getElementById("btn-mute");
+    if (b) { b.textContent = muted ? "🔇" : "🔊"; b.classList.toggle("off", muted); }
+  }
+  function setPaused(v) {
+    userPaused = (over || paused) ? false : !!v;
+    clearInput();
+    const veil = document.getElementById("pause-veil");
+    if (veil) veil.classList.toggle("open", userPaused);
+    const b = document.getElementById("btn-pause");
+    if (b) b.textContent = userPaused ? "▶" : "⏸";
+  }
+  function openHelp() {
+    helpOpen = true; clearInput();
+    document.getElementById("help-modal").classList.add("open");
+    try { localStorage.setItem("sahat_help_v1", "1"); } catch (e) {}
+  }
+  function closeHelp() {
+    helpOpen = false;
+    document.getElementById("help-modal").classList.remove("open");
+  }
+
+  // ===== the best run so far, kept between visits =====
+  let bestWave = 1, bestKills = 0;
+  try { bestWave = Math.max(1, parseInt(localStorage.getItem("sahat_best_wave") || "1", 10) || 1); } catch (e) {}
+  try { bestKills = Math.max(0, parseInt(localStorage.getItem("sahat_best_kills") || "0", 10) || 0); } catch (e) {}
+  function saveBest() {
+    if (wave > bestWave) { bestWave = wave; try { localStorage.setItem("sahat_best_wave", String(bestWave)); } catch (e) {} }
+    if (kills > bestKills) { bestKills = kills; try { localStorage.setItem("sahat_best_kills", String(bestKills)); } catch (e) {} }
+  }
   let shakeT = 0, shakeMag = 0, flash = { a: 0, c: "#fff" }, hitstop = 0, vignette = null, arenaTop = 0;
 
   const particles = [], slashes = [], waves = [], bolts = [], ghosts = [], floats = [], motes = [], beams = [];
@@ -235,7 +344,7 @@
     const hLo = Math.round(hh * 1.05);
     const hMid = Math.round(hh * 1.35);
     const hHi = Math.round(hh * 1.60);
-    const pw = Math.round(Math.max(140, Math.min(260, hh * 2.1)));
+    const pw = Math.round(Math.max(130, Math.min(240, hh * 1.9)));
     const th = Math.round(Math.max(12, Math.min(22, 14 * SPRITE_SCALE + 7)));
     const mk = (cx, hgt) => {
       const x1 = Math.max(14, Math.round(cx - pw / 2));
@@ -268,7 +377,7 @@
 
   function jump() {
     if (paused || over || player.air) return;
-    player.vz = JUMP_V; player.air = true;
+    player.vz = JUMP_V; player.air = true; sfx("jump");
     addParticles(player.x, feetP(), "#94a3b8", 8, 30, 120, 420, 3);
   }
   function drawSprite(img, x, feetY, facing, sc, alpha = 1, bright = 0) {
@@ -450,7 +559,7 @@
     const topH = hudTopEl ? hudTopEl.getBoundingClientRect().height : 60;
     const botH = hudBotEl ? hudBotEl.getBoundingClientRect().height : 70;
     const bannerEl = document.getElementById("banner");
-    if (bannerEl) bannerEl.style.top = Math.round(topH + 16) + "px";
+    if (bannerEl) bannerEl.style.top = Math.round(Math.min(stageY + stageH + 6, VH - botH - 30)) + "px";
     const topEdge = topH + 10;
     const botEdge = Math.max(topEdge + 140, VH - botH - 12);
     const availW = Math.max(240, VW - 16);
@@ -458,13 +567,22 @@
 
     // the arena is a bounded stage, not a full-bleed view: a landscape frame of fixed height in world
     // units, so the fighters keep the same size against the scene on every screen
-    const aspect = Math.min(2.3, Math.max(1.25, availW / availH));
+    const aspect = Math.min(2.3, Math.max(1.10, availW / availH));
     let sw = Math.min(availW, 1040);
-    let sh = Math.min(sw / aspect, availH, 520);
+    // leave a band for the buttons when the screen is tall enough to spare it
+    const barRoom = availH >= 300 ? 46 : 0;
+    let sh = Math.min(sw / aspect, Math.max(150, availH - barRoom), 520);
     sw = Math.min(sw, sh * aspect);
     stageW = Math.round(sw); stageH = Math.round(sh);
     stageX = Math.round((VW - stageW) / 2);
-    stageY = Math.round(topEdge + (availH - stageH) * 0.42);
+    stageY = Math.round(topEdge + (availH - stageH) * 0.45);
+
+    // the pause / sound / how-to row lives in the band above the arena, the hint right under it
+    const bar = document.getElementById("topbar");
+    const hintEl = document.getElementById("hint");
+    const band = stageY - (topH + 6);
+    if (bar) { bar.style.top = Math.round(Math.max(topH + 6, stageY - 44)) + "px"; bar.style.right = "10px"; bar.style.left = "auto"; }
+    if (hintEl) { hintEl.style.display = band >= 62 ? "block" : "none"; hintEl.style.top = Math.round(stageY - 22) + "px"; }
 
     SC = stageH / WORLD_H;
     H = WORLD_H;
@@ -566,6 +684,8 @@
     }
     document.getElementById("wave-txt").textContent = `الموجة ${wave}`;
     document.getElementById("kills-txt").textContent = `المهزومون: ${kills}`;
+    const bestEl = document.getElementById("best-txt");
+    if (bestEl) bestEl.textContent = `أفضل موجة: ${Math.max(bestWave, wave)}`;
   }
 
   const SWING_T = 0.26;
@@ -579,7 +699,7 @@
     slashes.push({ x: ax, y: ay, f: player.facing, r: 60, c: "#38bdf8", g: "#f0f9ff", life: 0.26, max: 0.26 });
     addParticles(ax, ay, "#bae6fd", 7, 60, 220, 140, 3);
     if (hit) {
-      shake(6, 0.14); hitstop = 0.05;
+      shake(6, 0.14); hitstop = 0.05; sfx("hit");
       addParticles(enemy.x, feetE() - 44, "#7dd3fc", 16, 120, 330, 260, 4);
       dmgEnemy(13, "ضربة نصل", "#7dd3fc", false);
     }
@@ -592,6 +712,7 @@
     const st = evalPocket()[idx];
     const ab = ABILITIES[s.abilityId];
     if (s.cd > 0) return banner(`${ab.name} قيد الشحن...`);
+    sfx("power");
     // the plane each fighter stands on (floor or ledge); every effect reads from these
     const gy = feetP(), ey = feetE();
 
@@ -733,7 +854,7 @@
     addFloat(enemy.x, ey - 96, crit ? `-${amt} ${lbl}!` : `-${amt} ${lbl}`, col, crit ? 1.55 : 1.2);
     updateHud();
     if (enemy.hp <= 0) {
-      enemy.hp = 0; kills += 1;
+      enemy.hp = 0; kills += 1; saveBest(); sfx("kill");
       shake(14, 0.32); flashScreen("#f59e0b", 0.28);
       addWave(enemy.x, ey - 40, enemy.accent, 180, 6);
       addParticles(enemy.x, ey - 40, enemy.aura, 38, 90, 400, 220, 5);
@@ -752,15 +873,15 @@
       if (ab > 0) { addParticles(player.x, gy - 40, "#38bdf8", 12, 70, 210, 140, 4); addFloat(player.x, gy - 94, `درع -${Math.ceil(ab)}`, "#38bdf8", 1); }
     }
     if (rem > 0) {
-      player.hp -= rem; player.hurt = 0.18;
+      player.hp -= rem; player.hurt = 0.18; sfx("hurt");
       shake(8, 0.16); addParticles(player.x, gy - 38, "#ef4444", 14, 80, 230, 230, 4);
       addFloat(player.x, gy - 78, `-${Math.ceil(rem)}`, "#f87171", 1.05);
     }
     updateHud();
     if (player.hp <= 0) {
-      player.hp = 0; over = true; clearInput();
+      player.hp = 0; over = true; clearInput(); saveBest(); sfx("over");
       document.getElementById("over-t").textContent = "سقط المقاتل في الساحة!";
-      document.getElementById("over-d").textContent = `وصلت إلى الموجة ${wave} وهزمت ${kills} من الأعداء.`;
+      document.getElementById("over-d").textContent = `وصلت إلى الموجة ${wave} وهزمت ${kills} من الأعداء. أفضل نتيجة عندك: الموجة ${bestWave} — ${bestKills} مهزوم.`;
       document.getElementById("over-modal").classList.add("open");
     }
   }
@@ -789,12 +910,13 @@
 
   function closeLoot(msg) {
     document.getElementById("loot-modal").classList.remove("open");
-    pendingLoot = null; paused = false; wave += 1;
+    pendingLoot = null; paused = false; wave += 1; saveBest();
     player.hp = Math.min(player.maxHp, player.hp + 15);
     spawnEnemy(wave); renderSlots(); banner(`${msg} — الموجة ${wave}`, 2000);
   }
 
   function update(dt) {
+    if (userPaused || helpOpen) return;
     t += dt;
     if (platGround !== groundY || platHero !== SPR.heroIdle.height) buildPlatforms();
     if (flash.a > 0) flash.a = Math.max(0, flash.a - dt * 1.4);
@@ -1314,6 +1436,7 @@
 
   function reset() {
     paused = false; over = false; clearInput(); wave = 1; kills = 0; pendingLoot = null;
+    setPaused(false);
     player.hp = player.maxHp; player.shield = 0; player.z = 0; player.vz = 0; player.air = false; player.x = platforms.length ? (platforms[0].x1 + platforms[0].x2) / 2 : W * 0.22;
     player.pocket = [{ abilityId: "ember_slash", cd: 0 }, { abilityId: "wind_step", cd: 0 }, { abilityId: null, cd: 0 }];
     particles.length = slashes.length = waves.length = bolts.length = ghosts.length = floats.length = 0;
@@ -1345,6 +1468,8 @@
     if (e.key === "1") useAbility(0);
     if (e.key === "2") useAbility(1);
     if (e.key === "3") useAbility(2);
+    if (e.key === "Escape" || e.key === "p" || e.key === "P") { e.preventDefault(); setPaused(!userPaused); }
+    if (e.key === "m" || e.key === "M") setMuted(!muted);
   });
   window.addEventListener("keyup", e => {
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") input.l = false;
@@ -1353,10 +1478,20 @@
   window.addEventListener("resize", resize);
   window.addEventListener("orientationchange", () => { resize(); setTimeout(resize, 220); });
   window.addEventListener("blur", clearInput);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) clearInput(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { clearInput(); if (!over && !paused) setPaused(true); } });
   if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
 
+  document.getElementById("btn-pause").addEventListener("click", () => setPaused(!userPaused));
+  document.getElementById("pause-veil").addEventListener("click", () => setPaused(false));
+  document.getElementById("btn-mute").addEventListener("click", () => setMuted(!muted));
+  document.getElementById("btn-help").addEventListener("click", openHelp);
+  document.getElementById("btn-help-close").addEventListener("click", closeHelp);
+  setMuted(muted);
+
   resize(); reset(); requestAnimationFrame(loop);
+  let helpSeen = false;
+  try { helpSeen = localStorage.getItem("sahat_help_v1") === "1"; } catch (e) {}
+  if (!helpSeen) setTimeout(openHelp, 600);
 })();
 </script>
 </body>
