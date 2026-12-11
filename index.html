@@ -626,7 +626,7 @@
 
     SC = stageH / WORLD_H;
     H = WORLD_H;
-    VIEW_W = Math.round(stageW / SC);
+    VIEW_W = Math.max(120, Math.round(stageW / SC));
     W = VIEW_W * LEVEL_SCREENS;   // the level runs three screens wide
     camX = Math.max(0, Math.min(W - VIEW_W, camX));
     arenaTop = 0;
@@ -1173,11 +1173,30 @@
   // pits, spikes and the finish gate live in world space, behind the fighters
   function drawLevelBits() {
     pits.forEach(p => {
-      const g = ctx.createLinearGradient(0, groundY - 6, 0, H);
-      g.addColorStop(0, "#020306"); g.addColorStop(1, "#000");
-      ctx.fillStyle = g; ctx.fillRect(p.x1, groundY - 6, p.x2 - p.x1, H - groundY + 6);
-      ctx.strokeStyle = "rgba(120,140,170,0.35)"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(p.x1, groundY - 6); ctx.lineTo(p.x2, groundY - 6); ctx.stroke();
+      const pw = p.x2 - p.x1, top = groundY - 6;
+      // the hole itself: near black, falling away as it goes down
+      const g = ctx.createLinearGradient(0, top, 0, H);
+      g.addColorStop(0, "#05070c"); g.addColorStop(0.45, "#010204"); g.addColorStop(1, "#000");
+      ctx.fillStyle = g; ctx.fillRect(p.x1, top, pw, H - top);
+      // a lit stone lip on the near edge, so the hole reads as a hole and not a painted block
+      ctx.fillStyle = "rgba(150,168,196,0.28)"; ctx.fillRect(p.x1 - 1, top - 3, pw + 2, 3);
+      ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(p.x1, top, pw, 6);
+      // the two side walls catch a little light before they vanish
+      const wallW = Math.max(7, Math.round(pw * 0.18)), wallH = Math.min(40, H - top);
+      const lg = ctx.createLinearGradient(p.x1, 0, p.x1 + wallW, 0);
+      lg.addColorStop(0, "rgba(126,146,176,0.22)"); lg.addColorStop(1, "rgba(126,146,176,0)");
+      ctx.fillStyle = lg; ctx.fillRect(p.x1, top, wallW, wallH);
+      const rg = ctx.createLinearGradient(p.x2, 0, p.x2 - wallW, 0);
+      rg.addColorStop(0, "rgba(126,146,176,0.22)"); rg.addColorStop(1, "rgba(126,146,176,0)");
+      ctx.fillStyle = rg; ctx.fillRect(p.x2 - wallW, top, wallW, wallH);
+      // a few faint courses inside, so the hole has depth instead of reading as a black block
+      ctx.save();
+      ctx.beginPath(); ctx.rect(p.x1, top, pw, H - top); ctx.clip();
+      ctx.strokeStyle = "rgba(120,140,170,0.10)"; ctx.lineWidth = 2;
+      for (let yy = top + 20; yy < Math.min(H, top + 96); yy += 22) {
+        ctx.beginPath(); ctx.moveTo(p.x1 + 5, yy); ctx.lineTo(p.x2 - 5, yy); ctx.stroke();
+      }
+      ctx.restore();
     });
     spikes.forEach(sp => {
       const top = groundY - sp.h, n = Math.max(3, Math.round((sp.x2 - sp.x1) / 18)), w = (sp.x2 - sp.x1) / n;
@@ -1412,10 +1431,13 @@
     // everything below draws in world units, clipped to the stage
     ctx.save();
     ctx.setTransform(dprNow * SC, 0, 0, dprNow * SC, dprNow * stageX, dprNow * stageY);
-    roundRectPath(0, 0, W, H, 16 / SC); ctx.clip();
+    // clip to the visible window, not the whole level: the world is three screens wide now, and
+    // anything drawn past the frame would spill over the page around the stage. This runs before the
+    // camera translate, so the window starts at 0 and is exactly one screen wide.
+    roundRectPath(0, 0, VIEW_W, H, 16 / SC); ctx.clip();
     ctx.save();
     if (shakeT > 0) ctx.translate((Math.random() - 0.5) * shakeMag * 2, (Math.random() - 0.5) * shakeMag * 2);
-    ctx.translate(-Math.round(camX), 0);   // the camera follows the hero across the level
+    ctx.translate(-Math.round(Math.max(0, Math.min(W - VIEW_W, camX))), 0);   // the camera follows the hero across the level
     drawBg();
     drawPlatforms(platforms, true);
     // a plank is drawn in front of a fighter only when the whole slab, brackets and all, sits above his
