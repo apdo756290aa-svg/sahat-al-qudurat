@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>ساحة القدرات الثلاث — بكسل</title>
+<style>
+  :root {
+    --bg: #070a12;
+    --panel: rgba(14, 20, 36, 0.9);
+    --border: rgba(255, 255, 255, 0.18);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --gold: #f5b942;
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(--bg); color: var(--text); font-family: "Segoe UI", Tahoma, sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  @supports (height: 100dvh) { html, body { height: 100dvh; } }
+  #root { position: fixed; inset: 0; width: 100%; height: 100%; overflow: hidden; touch-action: none; }
+  canvas#arena { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+
+  .hud-top { position: absolute; top: calc(6px + env(safe-area-inset-top, 0px)); left: calc(6px + env(safe-area-inset-left, 0px)); right: calc(6px + env(safe-area-inset-right, 0px)); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: clamp(4px, 1.4vw, 10px); pointer-events: none; z-index: 10; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: clamp(5px, 1.1vw, 8px) clamp(7px, 1.4vw, 12px); min-width: 0; overflow: hidden; }
+  .card-hdr { display: flex; justify-content: space-between; gap: 6px; font-size: clamp(10px, 2.6vw, 13px); font-weight: 800; margin-bottom: 5px; white-space: nowrap; }
+  .card-hdr > span { overflow: hidden; text-overflow: ellipsis; }
+  .hp-bg { width: 100%; height: 11px; background: rgba(255,255,255,0.12); border-radius: 999px; overflow: hidden; }
+  .hp-fill { height: 100%; width: 100%; transition: width 0.12s linear; border-radius: 999px; }
+  .p-hp { background: linear-gradient(90deg, #16a34a, #4ade80); }
+  .e-hp { background: linear-gradient(90deg, #dc2626, #f87171); }
+
+  .wave-box { background: var(--panel); border: 1px solid rgba(245,185,66,0.5); border-radius: 12px; padding: clamp(4px, 1vw, 7px) clamp(7px, 1.6vw, 14px); text-align: center; white-space: nowrap; }
+  .wave-t { font-size: clamp(11px, 2.8vw, 14px); font-weight: 900; color: var(--gold); }
+  .wave-s { font-size: clamp(9px, 2.3vw, 11px); color: var(--muted); margin-top: 2px; }
+
+  #banner { position: absolute; top: 68px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 16px); background: rgba(10,15,28,0.95); border: 1px solid rgba(245,185,66,0.7); padding: 6px 14px; border-radius: 999px; font-size: clamp(10px, 2.7vw, 13px); font-weight: 800; opacity: 0; transition: opacity 0.18s; pointer-events: none; z-index: 12; text-align: center; line-height: 1.35; }
+  #banner.show { opacity: 1; }
+
+  .hud-bottom { position: absolute; bottom: calc(6px + env(safe-area-inset-bottom, 0px)); left: calc(6px + env(safe-area-inset-left, 0px)); right: calc(6px + env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 6px; z-index: 10; pointer-events: none; }
+  .pad { display: flex; gap: clamp(4px, 1.2vw, 8px); pointer-events: auto; flex: 0 0 auto; }
+  .btn { width: clamp(44px, 6.2vw, 56px); height: clamp(44px, 6.2vw, 56px); border-radius: 14px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: clamp(16px, 2.6vw, 20px); font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; touch-action: manipulation; }
+  .btn:active, .btn.active { transform: scale(0.93); background: rgba(255,255,255,0.2); }
+  .atk { height: clamp(44px, 6.2vw, 56px); padding: 0 clamp(10px, 2vw, 16px); border-radius: 14px; border: none; background: linear-gradient(135deg, #d97706, #f59e0b); color: #070a12; font-size: clamp(11px, 2.4vw, 13px); font-weight: 900; cursor: pointer; white-space: nowrap; touch-action: manipulation; }
+  .atk:active { transform: scale(0.94); }
+
+  .slots { display: flex; gap: clamp(4px, 1.2vw, 8px); pointer-events: auto; flex: 1 1 auto; min-width: 0; justify-content: center; }
+  .slot { flex: 1 1 0; min-width: 0; max-width: 132px; background: var(--panel); border: 2px solid var(--border); border-radius: 14px; padding: 5px clamp(5px, 1.2vw, 8px); cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; touch-action: manipulation; }
+  .slot.locked { border-color: #ef4444; box-shadow: inset 0 0 14px rgba(239,68,68,0.35); }
+  .slot.synergy { border-color: #38bdf8; box-shadow: inset 0 0 14px rgba(56,189,248,0.35); }
+  .slot-top { display: flex; justify-content: space-between; gap: 3px; font-size: clamp(9px, 2.3vw, 11px); font-weight: 800; white-space: nowrap; overflow: hidden; }
+  .slot-key { background: rgba(255,255,255,0.14); border-radius: 5px; padding: 1px 5px; font-size: 10px; color: var(--gold); }
+  .slot-name { font-size: clamp(10px, 2.5vw, 12px); font-weight: 900; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot-sub { font-size: clamp(8px, 2.1vw, 10px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cd-bar { height: 4px; background: rgba(255,255,255,0.14); border-radius: 999px; overflow: hidden; margin-top: 4px; }
+  .cd-fill { height: 100%; width: 100%; }
+
+  #loot-modal, #over-modal { position: fixed; inset: 0; background: rgba(4,7,14,0.85); display: none; align-items: center; justify-content: center; padding: calc(10px + env(safe-area-inset-top, 0px)) 10px calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 30; overflow: hidden; }
+  #loot-modal.open, #over-modal.open { display: flex; }
+  .box { width: 100%; max-width: 520px; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; background: #0f172a; border: 1px solid rgba(255,255,255,0.18); border-radius: 18px; padding: clamp(12px, 2.4vh, 18px); }
+  .box-t { font-size: 18px; font-weight: 900; color: var(--gold); margin-bottom: 4px; }
+  .box-d { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+  .loot-card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+  .rep-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .rep-btn { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 9px 8px; color: var(--text); cursor: pointer; text-align: right; }
+  .rep-btn:hover { border-color: var(--gold); }
+  .full-btn { width: 100%; padding: 10px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.18); background: transparent; color: var(--muted); font-weight: 700; cursor: pointer; }
+  .restart { width: 100%; padding: 12px; border-radius: 12px; border: none; background: linear-gradient(135deg, #16a34a, #22c55e); color: #051109; font-size: 15px; font-weight: 900; cursor: pointer; margin-top: 8px; }
+
+  /* narrow screens: the three power slots get their own full-width row, controls below */
+  @media (max-width: 660px) {
+    .hud-bottom { gap: 5px; }
+    .slots { order: -1; flex: 1 0 100%; }
+    .slot { max-width: none; }
+  }
+  /* short screens (phone landscape): keep everything compact so the arena keeps height */
+  @media (max-height: 430px) {
+    .card { padding: 4px 8px; }
+    .card-hdr { margin-bottom: 3px; }
+    .slot { padding: 4px 6px; }
+    .slot-name { margin: 1px 0; }
+    .box-t { font-size: 15px; margin-bottom: 2px; }
+    .box-d { margin-bottom: 8px; }
+    .loot-card { margin-bottom: 8px; padding: 7px 10px; }
+    .restart { padding: 9px; margin-top: 6px; }
+  }
+</style>
+</head>
+<body>
+<div id="root">
+  <canvas id="arena"></canvas>
+
+  <div class="hud-top">
+    <div class="card">
+      <div class="card-hdr"><span>المقاتل</span><span id="p-hp-txt">100 / 100</span></div>
+      <div class="hp-bg"><div id="p-hp-bar" class="hp-fill p-hp"></div></div>
+    </div>
+    <div class="wave-box">
+      <div id="wave-txt" class="wave-t">الموجة 1</div>
+      <div id="kills-txt" class="wave-s">المهزومون: 0</div>
+    </div>
+    <div class="card">
+      <div class="card-hdr"><span id="e-name-txt">حارس اللهب</span><span id="e-hp-txt">80 / 80</span></div>
+      <div class="hp-bg"><div id="e-hp-bar" class="hp-fill e-hp"></div></div>
+    </div>
+  </div>
+
+  <div id="banner"></div>
+
+  <div class="hud-bottom">
+    <div class="pad">
+      <button id="btn-l" class="btn">◀</button>
+      <button id="btn-r" class="btn">▶</button>
+    </div>
+    <div class="slots" id="slots"></div>
+    <div class="pad">
+      <button id="btn-jump" class="btn">⤒</button>
+      <button id="btn-atk" class="atk">ضربة (Space)</button>
+    </div>
+  </div>
+
+  <div id="loot-modal">
+    <div class="box">
+      <div class="box-t">سقطت قدرة العدو في جيبك!</div>
+      <div class="box-d">جيبك يتسع لـ 3 قدرات فقط — اختر خانة للاستبدال أو تخطّ:</div>
+      <div id="loot-card" class="loot-card"></div>
+      <div id="rep-grid" class="rep-grid"></div>
+      <button id="btn-skip" class="full-btn">الاحتفاظ بقدراتي الحالية وتخطي</button>
+    </div>
+  </div>
+
+  <div id="over-modal">
+    <div class="box">
+      <div id="over-t" class="box-t">سقط المقاتل!</div>
+      <div id="over-d" class="box-d"></div>
+      <button id="btn-restart" class="restart">بدء قتال جديد</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets1.js"></script>
+<script src="assets2.js"></script>
+<script src="assets3.js"></script>
+<script src="assets4.js"></script>
+<script src="assets5.js"></script>
+<script src="assets6.js"></script>
+<script src="assets7.js"></script>
+<script src="assets8.js"></script>
+<script>
+(() => {
+  const canvas = document.getElementById("arena");
+  const ctx = canvas.getContext("2d");
+
+  const ABILITIES = {
+    ember_slash: { id: "ember_slash", name: "نصل الجمر", color: "#f97316", glow: "#fb923c", cd: 2.0, dmg: 25, range: 155, desc: "موجة نار قاطعة تشعل العدو بضرر حرق إضافي.", conflicts: ["frost_ward"], synergies: ["wind_step"] },
+    frost_ward: { id: "frost_ward", name: "درع الصقيع", color: "#38bdf8", glow: "#7dd3fc", cd: 3.2, dmg: 15, range: 140, desc: "انفجار جليدي يبطئ العدو ويمنحك درعاً.", conflicts: ["ember_slash"], synergies: ["thunder_arc"] },
+    wind_step: { id: "wind_step", name: "وثبة العاصفة", color: "#34d399", glow: "#6ee7b7", cd: 1.7, dmg: 20, range: 185, desc: "اندفاع خاطف بأطياف سرعة وضربة قريبة.", conflicts: ["iron_quake"], synergies: ["ember_slash"] },
+    iron_quake: { id: "iron_quake", name: "زلزال الحديد", color: "#eab308", glow: "#fde047", cd: 3.5, dmg: 36, range: 175, desc: "ضربة ثقيلة تفجر الأرض بشرارات ذهبية.", conflicts: ["wind_step"], synergies: ["void_pulse"] },
+    void_pulse: { id: "void_pulse", name: "نبضة الفراغ", color: "#c084fc", glow: "#e879f9", cd: 2.6, dmg: 28, range: 230, desc: "موجة ظل بعيدة تسحب العدو وتصيبه.", conflicts: ["thunder_arc"], synergies: ["iron_quake"] },
+    thunder_arc: { id: "thunder_arc", name: "قوس الصاعقة", color: "#facc15", glow: "#fef08a", cd: 2.2, dmg: 27, range: 240, desc: "برق يصعق العدو ويشل حركته لحظياً.", conflicts: ["void_pulse"], synergies: ["frost_ward"] }
+  };
+
+  const ENEMIES = [
+    { name: "حارس اللهب", abilityId: "ember_slash", hp: 80, speed: 95, armor: "#9a3412", accent: "#f97316", aura: "#fb923c" },
+    { name: "سيد الجليد", abilityId: "frost_ward", hp: 95, speed: 80, armor: "#075985", accent: "#38bdf8", aura: "#7dd3fc" },
+    { name: "عدّاء الرياح", abilityId: "wind_step", hp: 85, speed: 122, armor: "#065f46", accent: "#34d399", aura: "#6ee7b7" },
+    { name: "عملاق الحديد", abilityId: "iron_quake", hp: 120, speed: 70, armor: "#854d0e", accent: "#eab308", aura: "#fde047" },
+    { name: "طيف الفراغ", abilityId: "void_pulse", hp: 105, speed: 98, armor: "#581c87", accent: "#c084fc", aura: "#e879f9" },
+    { name: "ملازم البرق", abilityId: "thunder_arc", hp: 100, speed: 112, armor: "#713f12", accent: "#facc15", aura: "#fef08a" }
+  ];
+
+
+  // ===== sprite assets (sliced from his sheet) =====
+  const __ASSETS = globalThis.__ASSETS;
+  const IMG = (s) => { const i = new Image(); i.src = s; return i; };
+  const SPR = {
+    heroIdle: IMG(__ASSETS.a0),
+    heroRun: [IMG(__ASSETS.a1),IMG(__ASSETS.a2),IMG(__ASSETS.a3),IMG(__ASSETS.a4),IMG(__ASSETS.a5),IMG(__ASSETS.a6),IMG(__ASSETS.a7),IMG(__ASSETS.a8)],
+    zomWalk: [IMG(__ASSETS.a9),IMG(__ASSETS.a10),IMG(__ASSETS.a11),IMG(__ASSETS.a12)],
+    zomIdle: IMG(__ASSETS.a13),
+    dungeon: IMG(__ASSETS.a14)
+  };
+  let assetsReady = 0;
+  const assetList = [SPR.heroIdle, SPR.zomIdle, SPR.dungeon, ...SPR.heroRun, ...SPR.zomWalk];
+  assetList.forEach(im => { if (im.complete) assetsReady++; else im.addEventListener("load", () => assetsReady++); });
+
+  let W = 0, H = 0, groundY = 0, lastT = performance.now(), t = 0;
+  let paused = false, over = false, wave = 1, kills = 0, pendingLoot = null, bannerTimer = null;
+  let shakeT = 0, shakeMag = 0, flash = { a: 0, c: "#fff" }, hitstop = 0;
+
+  const particles = [], slashes = [], waves = [], bolts = [], ghosts = [], floats = [], motes = [];
+  const input = { l: false, r: false };
+  // a touch or key can get stuck when the tab loses focus or a panel opens; this releases it
+  function clearInput() {
+    input.l = false; input.r = false;
+    document.querySelectorAll(".btn.active").forEach(b => b.classList.remove("active"));
+  }
+
+  const player = {
+    x: 200, y: 0, z: 0, vz: 0, hp: 100, maxHp: 100, speed: 265, facing: 1,
+    slashCd: 0, shield: 0, swing: 0, hurt: 0, walkPhase: 0,
+    pocket: [
+      { abilityId: "ember_slash", cd: 0 },
+      { abilityId: "wind_step", cd: 0 },
+      { abilityId: null, cd: 0 }
+    ]
+  };
+  let enemy = null;
+
+  const GRAV = 2100, JUMP_V = 760;
+  function spriteScale() { return Math.max(0.45, Math.min(1.05, Math.min(H / 800, W / 520) * 0.78)); }
+  function jump() {
+    if (paused || over || player.z > 0) return;
+    player.vz = JUMP_V;
+    addParticles(player.x, groundY, "#94a3b8", 8, 30, 120, 420, 3);
+  }
+  function drawSprite(img, x, feetY, facing, sc, alpha = 1, bright = 0) {
+    if (!img || !img.complete || !img.naturalWidth) return;
+    const w = img.width * sc, h = img.height * sc;
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x, feetY);
+    if (facing < 0) ctx.scale(-1, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, -w / 2, -h, w, h);
+    if (bright > 0) { ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = alpha * bright; ctx.drawImage(img, -w / 2, -h, w, h); }
+    ctx.restore();
+  }
+  function drawShadow(x, feetY, w, alpha) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = "#000";
+    ctx.beginPath(); ctx.ellipse(x, feetY, w, w * 0.28, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+
+  function shake(mag, dur = 0.2) { shakeMag = Math.max(shakeMag, mag); shakeT = Math.max(shakeT, dur); }
+  function flashScreen(c, a = 0.22) { flash.c = c; flash.a = a; }
+  function banner(msg, ms = 1600) {
+    const el = document.getElementById("banner");
+    el.textContent = msg; el.classList.add("show");
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => el.classList.remove("show"), ms);
+  }
+  function addFloat(x, y, txt, color = "#fff", s = 1) { floats.push({ x, y, txt, color, s, life: 0.9, max: 0.9 }); }
+
+  function addParticles(x, y, c, n = 18, vMin = 70, vMax = 320, g = 320, sz = 4) {
+    for (let i = 0; i < n; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = vMin + Math.random() * (vMax - vMin);
+      particles.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 50, g, c, sz: 2 + Math.random() * sz, life: 0.35 + Math.random() * 0.4, max: 0.75 });
+    }
+  }
+  function addWave(x, y, c, maxR = 130, lw = 4) { waves.push({ x, y, c, r: 12, maxR, lw, life: 0.3, max: 0.3 }); }
+  function addBolt(x1, y1, x2, y2, c = "#facc15") {
+    const pts = [];
+    for (let i = 0; i <= 7; i++) {
+      const k = i / 7;
+      pts.push({ x: x1 + (x2 - x1) * k + (i && i < 7 ? (Math.random() - 0.5) * 34 : 0), y: y1 + (y2 - y1) * k + (i && i < 7 ? (Math.random() - 0.5) * 24 : 0) });
+    }
+    bolts.push({ pts, c, life: 0.22, max: 0.22 });
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.round(canvas.clientWidth || window.innerWidth);
+    H = Math.round(canvas.clientHeight || window.innerHeight);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // measure the real HUD so the arena never runs under the controls, on any screen
+    const hudTopEl = document.querySelector(".hud-top");
+    const hudBotEl = document.querySelector(".hud-bottom");
+    const topH = hudTopEl ? hudTopEl.getBoundingClientRect().height : 60;
+    const botH = hudBotEl ? hudBotEl.getBoundingClientRect().height : 70;
+    const bannerEl = document.getElementById("banner");
+    if (bannerEl) bannerEl.style.top = Math.round(topH + 16) + "px";
+    const topEdge = topH + 10;
+    const botEdge = Math.max(topEdge + 120, H - botH - 12);
+    groundY = Math.round(topEdge + (botEdge - topEdge) * 0.86);
+
+    player.y = groundY;
+    player.x = Math.max(45, Math.min(W - 45, player.x));
+    if (enemy) { enemy.y = groundY; enemy.x = Math.max(80, Math.min(W - 55, enemy.x)); }
+    if (!motes.length) {
+      for (let i = 0; i < 20; i++) motes.push({ x: Math.random() * W, y: Math.random() * H, vy: -14 - Math.random() * 20, sz: 2 + Math.random() * 2, c: i % 2 ? "#f59e0b" : "#38bdf8", a: 0.18 + Math.random() * 0.35 });
+    } else motes.forEach(m => { if (m.x > W) m.x = Math.random() * W; if (m.y > H) m.y = Math.random() * H; });
+  }
+
+  function evalPocket() {
+    const ids = player.pocket.map(s => s.abilityId).filter(Boolean);
+    return player.pocket.map(s => {
+      if (!s.abilityId) return { state: "empty", reason: "خانة فارغة", mult: 1 };
+      const ab = ABILITIES[s.abilityId];
+      const conf = ids.find(o => o !== s.abilityId && ab.conflicts.includes(o));
+      if (conf) return { state: "locked", reason: `مقفلة: ${ABILITIES[conf].name}`, mult: 0.35 };
+      const syn = ids.find(o => o !== s.abilityId && ab.synergies.includes(o));
+      if (syn) return { state: "synergy", reason: "تناغم +35%", mult: 1.35 };
+      return { state: "normal", reason: "جاهزة", mult: 1 };
+    });
+  }
+
+  let slotSig = "", slotFills = [];
+  function renderSlots(force) {
+    const cont = document.getElementById("slots");
+    const stList = evalPocket();
+    const sig = player.pocket.map((s, i) => (s.abilityId || "-") + ":" + stList[i].state).join("|");
+    // the HUD is rebuilt only when the pocket or its state changes; per frame we just move the cooldown bars
+    if (!force && sig === slotSig && slotFills.length === player.pocket.length && cont.childElementCount === player.pocket.length) {
+      player.pocket.forEach((s, i) => {
+        const fill = slotFills[i]; if (!fill) return;
+        const ab = s.abilityId ? ABILITIES[s.abilityId] : null;
+        fill.style.width = ab ? Math.max(0, Math.min(100, (1 - s.cd / ab.cd) * 100)) + "%" : "0%";
+      });
+      return;
+    }
+    slotSig = sig; slotFills = [];
+    cont.innerHTML = "";
+    player.pocket.forEach((s, i) => {
+      const st = stList[i];
+      const el = document.createElement("div");
+      el.className = "slot" + (st.state === "locked" ? " locked" : st.state === "synergy" ? " synergy" : "");
+      if (!s.abilityId) {
+        el.innerHTML = `<div class="slot-top"><span>خانة ${i + 1}</span><span class="slot-key">[${i + 1}]</span></div><div class="slot-name" style="color:var(--muted)">فارغة</div><div class="slot-sub">اهزم عدواً لامتصاص قدرته</div><div class="cd-bar"><div class="cd-fill" style="width:0%"></div></div>`;
+      } else {
+        const ab = ABILITIES[s.abilityId];
+        const pct = Math.max(0, Math.min(100, (1 - s.cd / ab.cd) * 100));
+        el.innerHTML = `<div class="slot-top"><span style="color:${ab.color}">● خانة ${i + 1}</span><span class="slot-key">[${i + 1}]</span></div><div class="slot-name">${ab.name}</div><div class="slot-sub" style="color:${st.state === "locked" ? "#fca5a5" : st.state === "synergy" ? "#7dd3fc" : "var(--muted)"}">${st.reason}</div><div class="cd-bar"><div class="cd-fill" style="width:${pct}%;background:${st.state === "locked" ? "#ef4444" : ab.color}"></div></div>`;
+      }
+      slotFills.push(el.querySelector(".cd-fill"));
+      el.addEventListener("click", () => useAbility(i));
+      cont.appendChild(el);
+    });
+  }
+
+  function spawnEnemy(wNum) {
+    const tpl = ENEMIES[(wNum - 1) % ENEMIES.length];
+    const sc = 1 + (wNum - 1) * 0.18;
+    enemy = {
+      name: tpl.name, abilityId: tpl.abilityId, x: Math.max(140, W - 160), y: groundY,
+      hp: Math.round(tpl.hp * sc), maxHp: Math.round(tpl.hp * sc), speed: tpl.speed,
+      armor: tpl.armor, accent: tpl.accent, aura: tpl.aura, facing: -1,
+      atkTimer: 1.4, swing: 0, hurt: 0, slow: 0, stun: 0, walkPhase: 0
+    };
+    addWave(enemy.x, enemy.y - 36, enemy.accent, 105, 4);
+    addParticles(enemy.x, enemy.y - 36, enemy.aura, 20, 60, 200, 120, 4);
+    updateHud();
+  }
+
+  function updateHud() {
+    document.getElementById("p-hp-txt").textContent = `${Math.max(0, Math.ceil(player.hp))} / ${player.maxHp}` + (player.shield > 0 ? ` (+${Math.ceil(player.shield)})` : "");
+    document.getElementById("p-hp-bar").style.width = `${Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100))}%`;
+    if (enemy) {
+      document.getElementById("e-name-txt").textContent = enemy.name;
+      document.getElementById("e-hp-txt").textContent = `${Math.max(0, Math.ceil(enemy.hp))} / ${enemy.maxHp}`;
+      document.getElementById("e-hp-bar").style.width = `${Math.max(0, Math.min(100, (enemy.hp / enemy.maxHp) * 100))}%`;
+    }
+    document.getElementById("wave-txt").textContent = `الموجة ${wave}`;
+    document.getElementById("kills-txt").textContent = `المهزومون: ${kills}`;
+  }
+
+  function slash() {
+    if (paused || over || !enemy || player.slashCd > 0) return;
+    player.slashCd = 0.42;
+    player.swing = 0.24;
+    const dx = enemy.x - player.x;
+    const hit = Math.abs(dx) <= 108 && (!dx || Math.sign(dx) === player.facing);
+    slashes.push({ x: player.x + player.facing * 44, y: groundY - 38, f: player.facing, r: 54, c: "#38bdf8", g: "#e0f2fe", life: 0.2, max: 0.2 });
+    if (hit) {
+      shake(5, 0.12); hitstop = 0.035;
+      addParticles(enemy.x, groundY - 40, "#38bdf8", 12, 90, 250, 240, 4);
+      dmgEnemy(13, "ضربة نصل", "#7dd3fc", false);
+    }
+  }
+
+  function useAbility(idx) {
+    if (paused || over || !enemy) return;
+    const s = player.pocket[idx];
+    if (!s || !s.abilityId) return banner("هذه الخانة فارغة حالياً");
+    const st = evalPocket()[idx];
+    const ab = ABILITIES[s.abilityId];
+    if (s.cd > 0) return banner(`${ab.name} قيد الشحن...`);
+
+    s.cd = ab.cd;
+    player.swing = 0.32;
+    const dmg = Math.round(ab.dmg * st.mult);
+    const syn = st.state === "synergy";
+    if (st.state === "locked") banner(`⚠️ ${ab.name} مقفلة (${st.reason})!`, 1500);
+    else if (syn) { banner(`⚡ تناغم قدرات! ${ab.name} +35%`, 1500); flashScreen(ab.color, 0.22); }
+    else flashScreen(ab.color, 0.12);
+
+    if (ab.id === "wind_step") {
+      const sx = player.x;
+      const tx = Math.max(45, Math.min(W - 45, player.x + player.facing * 155));
+      for (let i = 1; i <= 4; i++) ghosts.push({ x: sx + (tx - sx) * (i / 5), y: player.y, f: player.facing, c: "#34d399", life: 0.26, max: 0.26 });
+      player.x = tx;
+      addWave(player.x, groundY - 35, "#34d399", 105, 4);
+      addParticles(player.x, groundY - 35, "#6ee7b7", 20, 90, 300, 80, 4);
+    } else if (ab.id === "frost_ward") {
+      player.shield = Math.min(40, player.shield + 18);
+      enemy.slow = 2.6;
+      addWave(player.x, groundY - 36, "#38bdf8", 125, 5);
+      addParticles(enemy.x, groundY - 40, "#7dd3fc", 24, 70, 240, 140, 4);
+    } else if (ab.id === "void_pulse") {
+      enemy.x = Math.max(45, Math.min(W - 45, enemy.x + Math.sign(player.x - enemy.x) * 72));
+      addWave(enemy.x, groundY - 40, "#c084fc", 145, 5);
+      addParticles(enemy.x, groundY - 40, "#e879f9", 26, 60, 280, -40, 4);
+    } else if (ab.id === "thunder_arc") {
+      enemy.stun = 0.8;
+      addBolt(player.x + player.facing * 24, groundY - 45, enemy.x, groundY - 42, "#facc15");
+      addBolt(enemy.x, 30, enemy.x, groundY - 42, "#fef08a");
+      addParticles(enemy.x, groundY - 42, "#fde047", 22, 120, 340, 180, 4);
+    } else if (ab.id === "iron_quake") {
+      addWave(player.x + player.facing * 60, groundY, "#eab308", 160, 6);
+      addParticles(player.x + player.facing * 60, groundY - 8, "#fde047", 28, 100, 360, 500, 5);
+    } else if (ab.id === "ember_slash") {
+      slashes.push({ x: player.x + player.facing * 56, y: groundY - 38, f: player.facing, r: 78, c: "#f97316", g: "#fef08a", life: 0.26, max: 0.26 });
+      addParticles(player.x + player.facing * 60, groundY - 38, "#fb923c", 26, 100, 320, 120, 4);
+    }
+
+    if (Math.abs(enemy.x - player.x) <= ab.range) {
+      shake(syn ? 12 : 8, 0.2); hitstop = syn ? 0.06 : 0.04;
+      dmgEnemy(dmg, ab.name, ab.glow, syn);
+      if (ab.id === "ember_slash") {
+        setTimeout(() => { if (enemy && enemy.hp > 0 && !over) { addParticles(enemy.x, groundY - 42, "#f97316", 10, 40, 140, -60, 4); dmgEnemy(8, "حرق الجمر", "#fb923c", false); } }, 360);
+      }
+    } else addFloat(player.x, groundY - 84, "خارج المدى!", "#94a3b8", 0.95);
+    renderSlots();
+  }
+
+  function dmgEnemy(amt, lbl, col, crit) {
+    if (!enemy || enemy.hp <= 0) return;
+    enemy.hp -= amt; enemy.hurt = 0.16;
+    addFloat(enemy.x, groundY - 90, crit ? `💥 -${amt} ${lbl}!` : `-${amt} ${lbl}`, col, crit ? 1.2 : 1);
+    updateHud();
+    if (enemy.hp <= 0) {
+      enemy.hp = 0; kills += 1;
+      shake(14, 0.32); flashScreen("#f59e0b", 0.28);
+      addWave(enemy.x, groundY - 40, enemy.accent, 180, 6);
+      addParticles(enemy.x, groundY - 40, enemy.aura, 38, 90, 400, 220, 5);
+      updateHud();
+      setTimeout(() => { if (!over) openLoot(enemy.abilityId); }, 260);
+    }
+  }
+
+  function dmgPlayer(amt) {
+    if (over || paused) return;
+    let rem = amt;
+    if (player.shield > 0) {
+      const ab = Math.min(player.shield, rem);
+      player.shield -= ab; rem -= ab;
+      if (ab > 0) { addParticles(player.x, groundY - 40, "#38bdf8", 12, 70, 210, 140, 4); addFloat(player.x, groundY - 94, `درع -${Math.ceil(ab)}`, "#38bdf8", 1); }
+    }
+    if (rem > 0) {
+      player.hp -= rem; player.hurt = 0.18;
+      shake(8, 0.16); addParticles(player.x, groundY - 38, "#ef4444", 14, 80, 230, 230, 4);
+      addFloat(player.x, groundY - 78, `-${Math.ceil(rem)}`, "#f87171", 1.05);
+    }
+    updateHud();
+    if (player.hp <= 0) {
+      player.hp = 0; over = true; clearInput();
+      document.getElementById("over-t").textContent = "سقط المقاتل في الساحة!";
+      document.getElementById("over-d").textContent = `وصلت إلى الموجة ${wave} وهزمت ${kills} من الأعداء.`;
+      document.getElementById("over-modal").classList.add("open");
+    }
+  }
+
+  function openLoot(abId) {
+    paused = true; pendingLoot = abId; clearInput();
+    const ab = ABILITIES[abId];
+    const cur = player.pocket.map(s => s.abilityId).filter(Boolean);
+    const conf = cur.filter(id => ab.conflicts.includes(id) || ABILITIES[id]?.conflicts.includes(ab.id));
+    const syn = cur.filter(id => ab.synergies.includes(id) || ABILITIES[id]?.synergies.includes(ab.id));
+    let note = "تفاعل متوازن مع جيبك الحالي.";
+    if (conf.length) note = `⚠️ تعارض/تقفيل مع: ${conf.map(id => ABILITIES[id].name).join("، ")}`;
+    else if (syn.length) note = `⚡ تناغم (+35% ضرر) مع: ${syn.map(id => ABILITIES[id].name).join("، ")}`;
+
+    document.getElementById("loot-card").innerHTML = `<div style="font-size:15px;font-weight:900;color:${ab.color}">${ab.name}</div><div style="font-size:12px;color:#cbd5e1;margin:3px 0">${ab.desc}</div><div style="font-size:11px;color:var(--gold);font-weight:800">${note}</div>`;
+    const grid = document.getElementById("rep-grid"); grid.innerHTML = "";
+    player.pocket.forEach((s, i) => {
+      const ex = s.abilityId ? ABILITIES[s.abilityId].name : "خانة فارغة";
+      const b = document.createElement("button"); b.className = "rep-btn";
+      b.innerHTML = `<div style="font-size:11px;color:var(--muted)">الخانة ${i + 1}</div><div style="font-size:13px;font-weight:800;margin-top:2px">استبدال "${ex}"</div>`;
+      b.addEventListener("click", () => { player.pocket[i] = { abilityId: pendingLoot, cd: 0 }; closeLoot(`امتصصت "${ab.name}" في الخانة ${i + 1}`); });
+      grid.appendChild(b);
+    });
+    document.getElementById("loot-modal").classList.add("open");
+  }
+
+  function closeLoot(msg) {
+    document.getElementById("loot-modal").classList.remove("open");
+    pendingLoot = null; paused = false; wave += 1;
+    player.hp = Math.min(player.maxHp, player.hp + 15);
+    spawnEnemy(wave); renderSlots(); banner(`${msg} — الموجة ${wave}`, 2000);
+  }
+
+  function update(dt) {
+    t += dt;
+    if (flash.a > 0) flash.a = Math.max(0, flash.a - dt * 1.4);
+    if (shakeT > 0) { shakeT = Math.max(0, shakeT - dt); if (!shakeT) shakeMag = 0; }
+    if (paused || over) return;
+    if (hitstop > 0) { hitstop = Math.max(0, hitstop - dt); return; }
+
+    player.slashCd = Math.max(0, player.slashCd - dt);
+    player.swing = Math.max(0, player.swing - dt);
+    player.hurt = Math.max(0, player.hurt - dt);
+    player.pocket.forEach(s => { if (s.cd > 0) s.cd = Math.max(0, s.cd - dt); });
+
+    if (player.z > 0 || player.vz !== 0) {
+      player.z += player.vz * dt; player.vz -= GRAV * dt;
+      if (player.z <= 0) { player.z = 0; player.vz = 0; }
+    }
+    const dir = (input.r ? 1 : 0) - (input.l ? 1 : 0);
+    if (dir) {
+      player.facing = dir;
+      player.x = Math.max(45, Math.min(W - 45, player.x + dir * player.speed * dt));
+      player.walkPhase += dt * 13;
+      // the hero cannot walk through the enemy: keep one body width between them
+      if (enemy && enemy.hp > 0) {
+        const gap = player.x - enemy.x;
+        if (Math.abs(gap) < 58) player.x = Math.max(45, Math.min(W - 45, enemy.x + (gap >= 0 ? 58 : -58)));
+      }
+    } else player.walkPhase = 0;
+
+    if (enemy && enemy.hp > 0) {
+      enemy.swing = Math.max(0, enemy.swing - dt);
+      enemy.hurt = Math.max(0, enemy.hurt - dt);
+      if (enemy.slow > 0) enemy.slow = Math.max(0, enemy.slow - dt);
+      if (enemy.stun > 0) enemy.stun = Math.max(0, enemy.stun - dt);
+      const dx = player.x - enemy.x;
+      enemy.facing = dx >= 0 ? 1 : -1;
+      if (enemy.stun <= 0) {
+        const sm = enemy.slow > 0 ? 0.48 : 1;
+        if (Math.abs(dx) > 74) {
+          enemy.x += enemy.facing * enemy.speed * sm * dt;
+          enemy.walkPhase += dt * 11;
+        } else {
+          enemy.walkPhase = 0;
+          enemy.atkTimer -= dt;
+          if (enemy.atkTimer <= 0) {
+            enemy.atkTimer = 1.45; enemy.swing = 0.26;
+            slashes.push({ x: enemy.x + enemy.facing * 40, y: groundY - 38, f: enemy.facing, r: 50, c: enemy.accent, g: enemy.aura, life: 0.22, max: 0.22 });
+            dmgPlayer(Math.round((11 + wave * 2) * (enemy.slow > 0 ? 0.8 : 1)));
+          }
+        }
+      }
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) { const p = particles[i]; p.life -= dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.life <= 0) particles.splice(i, 1); }
+    for (let i = slashes.length - 1; i >= 0; i--) { slashes[i].life -= dt; if (slashes[i].life <= 0) slashes.splice(i, 1); }
+    for (let i = waves.length - 1; i >= 0; i--) { const wv = waves[i]; wv.life -= dt; wv.r = 12 + (wv.maxR - 12) * (1 - wv.life / wv.max); if (wv.life <= 0) waves.splice(i, 1); }
+    for (let i = bolts.length - 1; i >= 0; i--) { bolts[i].life -= dt; if (bolts[i].life <= 0) bolts.splice(i, 1); }
+    for (let i = ghosts.length - 1; i >= 0; i--) { ghosts[i].life -= dt; if (ghosts[i].life <= 0) ghosts.splice(i, 1); }
+    for (let i = floats.length - 1; i >= 0; i--) { floats[i].life -= dt; floats[i].y -= 34 * dt; if (floats[i].life <= 0) floats.splice(i, 1); }
+    motes.forEach(m => { m.y += m.vy * dt; if (m.y < -10) { m.y = groundY - 8; m.x = Math.random() * W; } });
+    renderSlots();
+  }
+
+  function drawBg() {
+    ctx.fillStyle = "#07090f"; ctx.fillRect(0, 0, W, H);
+    const d = SPR.dungeon;
+    if (d && d.complete && d.naturalWidth) {
+      const sc = Math.max(W / d.width, (H * 0.58) / d.height);
+      const dw = d.width * sc, dh = d.height * sc;
+      const floorFrac = 190 / 219;
+      const dy = groundY - dh * floorFrac;
+      const dx = (W - dw) / 2;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(d, dx, dy, dw, dh);
+      const up = ctx.createLinearGradient(0, Math.min(dy, 0), 0, Math.max(dy + dh * 0.12, 1));
+      up.addColorStop(0, "#05070d"); up.addColorStop(1, "rgba(5,7,13,0)");
+      ctx.fillStyle = up; ctx.fillRect(0, 0, W, Math.max(dy + dh * 0.12, 0));
+    }
+    motes.forEach(m => { ctx.save(); ctx.globalAlpha = m.a; ctx.fillStyle = m.c; ctx.fillRect(m.x, m.y, m.sz * 2, m.sz * 2); ctx.restore(); });
+
+    const fg = ctx.createLinearGradient(0, groundY, 0, H);
+    fg.addColorStop(0, "rgba(8,10,16,0.55)"); fg.addColorStop(0.35, "rgba(6,8,13,0.88)"); fg.addColorStop(1, "#04060b");
+    ctx.fillStyle = fg; ctx.fillRect(0, groundY, W, H - groundY);
+    const sh = ctx.createLinearGradient(0, groundY - 10, 0, groundY + 14);
+    sh.addColorStop(0, "rgba(0,0,0,0)"); sh.addColorStop(0.5, "rgba(0,0,0,0.45)"); sh.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = sh; ctx.fillRect(0, groundY - 10, W, 24);
+  }
+
+  // frames 0 and 7 of the sheet are three-quarter back views; the cycle uses only the clean side frames
+  const HERO_RUN_CYCLE = [1, 2, 3, 4, 5, 6];
+  function heroFrameIndex() {
+    const n = HERO_RUN_CYCLE.length;
+    return HERO_RUN_CYCLE[Math.floor((player.walkPhase / (Math.PI * 2)) * n) % n];
+  }
+  function drawHero(x, y, f, sh, sw, hr, alpha = 1, ghost = false) {
+    const sc = spriteScale();
+    const moving = !!(input.l || input.r);
+    const air = player.z > 0.5;
+    const img = air ? SPR.heroIdle : (moving ? SPR.heroRun[heroFrameIndex()] : SPR.heroIdle);
+    if (!ghost) {
+      drawShadow(x, groundY, 22 * sc, Math.max(0.12, 0.42 - player.z / 700));
+    }
+    drawSprite(img, x, y, f, sc, alpha, ghost ? 0 : (hr > 0 ? 0.85 : 0));
+    if (sh > 0) {
+      ctx.save(); ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.arc(x, y - 42 * sc, 30 * sc, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
+  }
+
+  function drawEnemy(en) {
+    const sc = spriteScale();
+    const n = SPR.zomWalk.length;
+    const moving = Math.abs(player.x - en.x) > 74;
+    const idx = Math.floor((en.walkPhase / (Math.PI * 2)) * n) % n;
+    const img = moving ? SPR.zomWalk[((idx % n) + n) % n] : SPR.zomIdle;
+    drawShadow(en.x, groundY, 26 * sc, 0.45);
+    ctx.save();
+    ctx.globalAlpha = 0.5; ctx.fillStyle = en.accent;
+    ctx.beginPath(); ctx.ellipse(en.x, groundY - 2, 26 * sc, 7 * sc, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    drawSprite(img, en.x, groundY, en.facing, sc, 1, en.hurt > 0 ? 0.9 : 0);
+    if (en.slow > 0) { ctx.fillStyle = "#7dd3fc"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.fillText("❄ متجمد", en.x, groundY - 150 * sc); }
+    if (en.stun > 0) { ctx.fillStyle = "#fde047"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.fillText("⚡ مشلول", en.x, groundY - 168 * sc); }
+  }
+
+  function draw() {
+    ctx.save();
+    if (shakeT > 0) ctx.translate((Math.random() - 0.5) * shakeMag * 2, (Math.random() - 0.5) * shakeMag * 2);
+    drawBg();
+    ghosts.forEach(g => drawHero(g.x, g.y, g.f, 0, 0, 0, Math.max(0, g.life / g.max) * 0.45, true));
+    drawHero(player.x, player.y - player.z, player.facing, player.shield, player.swing, player.hurt);
+    if (enemy && enemy.hp > 0) drawEnemy(enemy);
+
+    waves.forEach(wv => {
+      const a = Math.max(0, wv.life / wv.max);
+      ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = wv.c; ctx.lineWidth = wv.lw * a;
+      ctx.beginPath(); ctx.arc(wv.x, wv.y, wv.r, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    });
+
+    slashes.forEach(sl => {
+      const a = Math.max(0, sl.life / sl.max);
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(sl.x, sl.y); if (sl.f < 0) ctx.scale(-1, 1);
+      ctx.strokeStyle = sl.c; ctx.lineWidth = 9 * a; ctx.beginPath(); ctx.arc(0, 0, sl.r, -1, 1); ctx.stroke();
+      ctx.strokeStyle = sl.g; ctx.lineWidth = 3 * a; ctx.beginPath(); ctx.arc(3, 0, sl.r * 0.9, -0.8, 0.8); ctx.stroke();
+      ctx.restore();
+    });
+
+    bolts.forEach(b => {
+      const a = Math.max(0, b.life / b.max);
+      ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = b.c; ctx.lineWidth = 3;
+      ctx.beginPath(); b.pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.restore();
+    });
+
+    particles.forEach(p => {
+      const a = Math.max(0, p.life / p.max);
+      ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = p.c;
+      ctx.fillRect(Math.round(p.x), Math.round(p.y), Math.round(p.sz * a * 2), Math.round(p.sz * a * 2));
+      ctx.restore();
+    });
+
+    floats.forEach(ft => {
+      const a = Math.max(0, ft.life / ft.max);
+      ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = ft.color;
+      ctx.font = `900 ${Math.round(15 * ft.s)}px sans-serif`; ctx.textAlign = "center";
+      ctx.fillText(ft.txt, ft.x, ft.y); ctx.restore();
+    });
+
+    if (flash.a > 0) { ctx.fillStyle = flash.c; ctx.globalAlpha = flash.a; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+    ctx.restore();
+  }
+
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now; update(dt); draw(); requestAnimationFrame(loop);
+  }
+
+  function reset() {
+    paused = false; over = false; clearInput(); wave = 1; kills = 0; pendingLoot = null;
+    player.hp = player.maxHp; player.shield = 0; player.z = 0; player.vz = 0; player.x = Math.max(65, W * 0.22);
+    player.pocket = [{ abilityId: "ember_slash", cd: 0 }, { abilityId: "wind_step", cd: 0 }, { abilityId: null, cd: 0 }];
+    particles.length = slashes.length = waves.length = bolts.length = ghosts.length = floats.length = 0;
+    document.getElementById("over-modal").classList.remove("open");
+    document.getElementById("loot-modal").classList.remove("open");
+    spawnEnemy(wave); renderSlots(); banner("الساحة مشتعلة! اهزم خصمك وامتص قدرته", 2200);
+  }
+
+  function hold(id, k) {
+    const b = document.getElementById(id);
+    const dn = e => { e.preventDefault(); input[k] = true; b.classList.add("active"); };
+    const up = e => { e.preventDefault(); input[k] = false; b.classList.remove("active"); };
+    b.addEventListener("pointerdown", dn); b.addEventListener("pointerup", up); b.addEventListener("pointerleave", up); b.addEventListener("pointercancel", up);
+  }
+
+  hold("btn-l", "l"); hold("btn-r", "r");
+  document.getElementById("btn-atk").addEventListener("pointerdown", e => { e.preventDefault(); slash(); });
+  document.getElementById("btn-jump").addEventListener("pointerdown", e => { e.preventDefault(); jump(); });
+  document.getElementById("btn-skip").addEventListener("click", () => closeLoot("تخطيت القدرة الجديدة"));
+  document.getElementById("btn-restart").addEventListener("click", reset);
+
+  window.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { input.l = true; }
+    if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") { input.r = true; }
+    if (e.key === " " || e.key.startsWith("Arrow")) e.preventDefault();
+    if (e.key === " " || e.key === "ArrowDown") { e.preventDefault(); slash(); }
+    if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") { e.preventDefault(); jump(); }
+    if (e.key === "1") useAbility(0);
+    if (e.key === "2") useAbility(1);
+    if (e.key === "3") useAbility(2);
+  });
+  window.addEventListener("keyup", e => {
+    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") input.l = false;
+    if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") input.r = false;
+  });
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", () => { resize(); setTimeout(resize, 220); });
+  window.addEventListener("blur", clearInput);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) clearInput(); });
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
+
+  resize(); reset(); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
