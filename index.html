@@ -187,6 +187,9 @@
   assetList.forEach(im => { if (im.complete) assetsReady++; else im.addEventListener("load", () => assetsReady++); });
 
   let W = 0, H = 0, groundY = 0, lastT = performance.now(), t = 0;
+  // the stage is the bounded arena the game is played inside; W/H are the world it shows, VW/VH the screen
+  let VW = 0, VH = 0, dprNow = 1, SC = 1, stageX = 0, stageY = 0, stageW = 0, stageH = 0;
+  const WORLD_H = 620;
   let paused = false, over = false, wave = 1, kills = 0, pendingLoot = null, bannerTimer = null;
   let shakeT = 0, shakeMag = 0, flash = { a: 0, c: "#fff" }, hitstop = 0, vignette = null, arenaTop = 0;
 
@@ -211,8 +214,14 @@
   };
   let enemy = null;
 
-  const GRAV = 2100, JUMP_V = 760;
-  function spriteScale() { return Math.max(0.45, Math.min(1.05, Math.min(H / 800, W / 520) * 0.78)); }
+  const GRAV = 2100, JUMP_V = 860;
+  // the fighters take a fixed share of the arena's height, so the scene keeps its proportions on every screen
+  const SPRITE_SCALE = 0.55;
+  function spriteScale() { return SPRITE_SCALE; }
+  // how much smaller the fighters are than the first build: speeds and body distances follow them
+  function worldK() { return SPRITE_SCALE / 0.78; }
+  function u(px) { return px * worldK(); }
+  function heroH() { return (SPR.heroIdle.height || 169) * SPRITE_SCALE; }
 
   // ===== the wooden ledges are real ground now: one-way platforms =====
   // you can jump up through them, land on top, walk along and drop off the edge
@@ -220,18 +229,28 @@
   // a ledge keeps its height above the floor, so it stays right if the HUD resizes the arena
   function pTop(pl) { return groundY - pl.h; }
   function buildPlatforms() {
-    const s = spriteScale();
-    const heroH = (SPR.heroIdle.height || 169) * s;
-    const hi = Math.round(Math.max(80, Math.min(120, heroH * 0.78)));
-    const lo = Math.round(hi * 0.64);
-    const pw = Math.round(Math.max(104, Math.min(300, W * 0.26)));
+    const hh = heroH();
+    // the lowest plank clears the hero's head and the highest sits inside his jump arc, so a plank
+    // can never cut across his face and every one of them can be landed on from the floor
+    const hLo = Math.round(hh * 1.05);
+    const hMid = Math.round(hh * 1.35);
+    const hHi = Math.round(hh * 1.60);
+    const pw = Math.round(Math.max(140, Math.min(260, hh * 2.1)));
+    const th = Math.round(Math.max(12, Math.min(22, 14 * SPRITE_SCALE + 7)));
     const mk = (cx, hgt) => {
-      const x1 = Math.max(16, Math.round(cx - pw / 2));
-      const x2 = Math.min(W - 16, Math.round(cx + pw / 2));
-      return { x1, x2, h: hgt, th: Math.round(Math.max(12, Math.min(22, 14 * s + 7))) };
+      const x1 = Math.max(14, Math.round(cx - pw / 2));
+      const x2 = Math.min(W - 14, Math.round(cx + pw / 2));
+      return { x1, x2, h: hgt, th };
     };
-    platforms = [mk(W * 0.26, hi), mk(W * 0.74, lo)];
-    if (W >= 900) platforms.push(mk(W * 0.5, Math.min(128, Math.round(hi * 1.06))));
+    // one run of stepping stones across the arena, alternating heights; a wider arena gets more of them
+    const n = Math.max(3, Math.min(5, Math.round((W - 40) / (pw * 1.55))));
+    const cycle = [hLo, hHi, hMid, hHi, hLo];
+    platforms = [];
+    for (let i = 0; i < n; i++) platforms.push(mk(W * ((i + 0.5) / n), cycle[i % cycle.length]));
+    // a second tier above the outer planks: somewhere higher to climb to, reachable from the plank below
+    const hTop = Math.round(hh * 2.6);
+    platforms.push(mk(W * (0.5 / n), hTop));
+    if (n >= 4) platforms.push(mk(W * ((n - 0.5) / n), hTop));
     platGround = groundY; platHero = SPR.heroIdle.height;
   }
   // the highest surface at or below `fromZ` under this x (0 = the floor)
@@ -420,10 +439,10 @@
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    W = Math.round(canvas.clientWidth || window.innerWidth);
-    H = Math.round(canvas.clientHeight || window.innerHeight);
-    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dprNow = dpr;
+    VW = Math.round(canvas.clientWidth || window.innerWidth);
+    VH = Math.round(canvas.clientHeight || window.innerHeight);
+    canvas.width = Math.round(VW * dpr); canvas.height = Math.round(VH * dpr);
 
     // measure the real HUD so the arena never runs under the controls, on any screen
     const hudTopEl = document.querySelector(".hud-top");
@@ -432,14 +451,36 @@
     const botH = hudBotEl ? hudBotEl.getBoundingClientRect().height : 70;
     const bannerEl = document.getElementById("banner");
     if (bannerEl) bannerEl.style.top = Math.round(topH + 16) + "px";
-    const topEdge = topH + 10; arenaTop = topEdge;
-    const botEdge = Math.max(topEdge + 120, H - botH - 12);
-    groundY = Math.round(topEdge + (botEdge - topEdge) * 0.86);
+    const topEdge = topH + 10;
+    const botEdge = Math.max(topEdge + 140, VH - botH - 12);
+    const availW = Math.max(240, VW - 16);
+    const availH = Math.max(150, botEdge - topEdge);
 
+    // the arena is a bounded stage, not a full-bleed view: a landscape frame of fixed height in world
+    // units, so the fighters keep the same size against the scene on every screen
+    const aspect = Math.min(2.3, Math.max(1.25, availW / availH));
+    let sw = Math.min(availW, 1040);
+    let sh = Math.min(sw / aspect, availH, 520);
+    sw = Math.min(sw, sh * aspect);
+    stageW = Math.round(sw); stageH = Math.round(sh);
+    stageX = Math.round((VW - stageW) / 2);
+    stageY = Math.round(topEdge + (availH - stageH) * 0.42);
+
+    SC = stageH / WORLD_H;
+    H = WORLD_H;
+    W = Math.round(stageW / SC);
+    arenaTop = 0;
+    groundY = Math.round(H * 0.86);
+
+    player.speed = 265 * worldK();
     player.y = groundY;
-    player.x = Math.max(45, Math.min(W - 45, player.x));
+    player.x = Math.max(u(45), Math.min(W - u(45), player.x));
     player.z = 0; player.vz = 0; player.air = false;
-    if (enemy) { enemy.y = groundY; enemy.x = Math.max(80, Math.min(W - 55, enemy.x)); enemy.z = 0; enemy.vz = 0; enemy.air = false; }
+    if (enemy) {
+      enemy.y = groundY; enemy.speed = enemy.baseSpeed * worldK();
+      enemy.x = Math.max(u(80), Math.min(W - u(55), enemy.x));
+      enemy.z = 0; enemy.vz = 0; enemy.air = false;
+    }
     buildPlatforms();
     if (!motes.length) {
       for (let i = 0; i < 20; i++) motes.push({ x: Math.random() * W, y: Math.random() * H, vy: -14 - Math.random() * 20, sz: 2 + Math.random() * 2, c: i % 2 ? "#f59e0b" : "#38bdf8", a: 0.18 + Math.random() * 0.35 });
@@ -504,8 +545,8 @@
     const tpl = ENEMIES[(wNum - 1) % ENEMIES.length];
     const sc = 1 + (wNum - 1) * 0.18;
     enemy = {
-      name: tpl.name, abilityId: tpl.abilityId, x: Math.max(140, W - 160), y: groundY,
-      hp: Math.round(tpl.hp * sc), maxHp: Math.round(tpl.hp * sc), speed: tpl.speed,
+      name: tpl.name, abilityId: tpl.abilityId, x: Math.max(u(140), W - u(160)), y: groundY,
+      hp: Math.round(tpl.hp * sc), maxHp: Math.round(tpl.hp * sc), speed: tpl.speed * worldK(), baseSpeed: tpl.speed,
       armor: tpl.armor, accent: tpl.accent, aura: tpl.aura, facing: -1,
       atkTimer: 1.4, swing: 0, hurt: 0, slow: 0, stun: 0, walkPhase: 0,
       z: 0, vz: 0, air: false, jumpCd: 0
@@ -533,7 +574,7 @@
     player.slashCd = 0.42;
     player.swing = SWING_T;
     const dx = enemy.x - player.x;
-    const hit = Math.abs(dx) <= 108 && Math.abs(player.z - enemy.z) < 74 && (!dx || Math.sign(dx) === player.facing);
+    const hit = Math.abs(dx) <= u(108) && Math.abs(player.z - enemy.z) < u(74) && (!dx || Math.sign(dx) === player.facing);
     const ax = player.x + player.facing * 50, ay = feetP() - 46;
     slashes.push({ x: ax, y: ay, f: player.facing, r: 60, c: "#38bdf8", g: "#f0f9ff", life: 0.26, max: 0.26 });
     addParticles(ax, ay, "#bae6fd", 7, 60, 220, 140, 3);
@@ -613,7 +654,7 @@
       addScorch(enemy.x, "#0e7490", 58, 1.8, ey);
       addImpact(enemy.x, ey - 50, "#bae6fd", 1.2);
     } else if (ab.id === "void_pulse") {
-      enemy.x = Math.max(45, Math.min(W - 45, enemy.x + Math.sign(player.x - enemy.x) * 72));
+      enemy.x = Math.max(u(45), Math.min(W - u(45), enemy.x + Math.sign(player.x - enemy.x) * u(72)));
       addAura(player.x, gy - 46, "#c084fc", 58, 0.36);
       addRing(player.x, gy - 50, { r0: 8, r1: 58, c: "#e879f9", lw: 5, dur: 0.28 });
       addStreaks(enemy.x, ey - 50, "#c084fc", 12, Math.sign(player.x - enemy.x) || 1);
@@ -769,12 +810,12 @@
     const dir = (input.r ? 1 : 0) - (input.l ? 1 : 0);
     if (dir) {
       player.facing = dir;
-      player.x = Math.max(45, Math.min(W - 45, player.x + dir * player.speed * dt));
+      player.x = Math.max(u(45), Math.min(W - u(45), player.x + dir * player.speed * dt));
       player.walkPhase += dt * 13;
       // the hero cannot walk through the enemy on the same level: keep one body width between them
-      if (enemy && enemy.hp > 0 && Math.abs(player.z - enemy.z) < 40) {
+      if (enemy && enemy.hp > 0 && Math.abs(player.z - enemy.z) < u(40)) {
         const gap = player.x - enemy.x;
-        if (Math.abs(gap) < 58) player.x = Math.max(45, Math.min(W - 45, enemy.x + (gap >= 0 ? 58 : -58)));
+        if (Math.abs(gap) < u(58)) player.x = Math.max(u(45), Math.min(W - u(45), enemy.x + (gap >= 0 ? u(58) : -u(58))));
       }
     } else player.walkPhase = 0;
 
@@ -801,13 +842,13 @@
       const lvlGap = player.z - enemy.z;
       enemy.facing = dx >= 0 ? 1 : -1;
       // it climbs after you: a hop up onto the ledge instead of pacing underneath it
-      if (!enemy.air && enemy.stun <= 0 && lvlGap > 30 && Math.abs(dx) < 190 && enemy.jumpCd <= 0) {
+      if (!enemy.air && enemy.stun <= 0 && lvlGap > u(30) && Math.abs(dx) < u(190) && enemy.jumpCd <= 0) {
         enemy.vz = JUMP_V * 0.99; enemy.air = true; enemy.jumpCd = 0.55;
         addParticles(enemy.x, groundY - enemy.z, enemy.aura, 8, 26, 100, 380, 3);
       }
       if (enemy.stun <= 0) {
         const sm = enemy.slow > 0 ? 0.48 : 1;
-        if (Math.abs(dx) > 74 || Math.abs(lvlGap) > 46) {
+        if (Math.abs(dx) > u(74) || Math.abs(lvlGap) > u(46)) {
           enemy.x += enemy.facing * enemy.speed * sm * dt;
           enemy.walkPhase += dt * 11;
         } else {
@@ -820,7 +861,7 @@
           }
         }
       }
-      enemy.x = Math.max(80, Math.min(W - 55, enemy.x));
+      enemy.x = Math.max(u(80), Math.min(W - u(55), enemy.x));
       const ez0 = enemy.z;
       enemy.vz -= GRAV * dt;
       enemy.z += enemy.vz * dt;
@@ -1096,15 +1137,47 @@
     }
   }
 
+  function roundRectPath(x, y, w, h, r) {
+    const rr = Math.max(0, Math.min(r, h / 2, w / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y); ctx.lineTo(x + w - rr, y); ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr); ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr); ctx.quadraticCurveTo(x, y, x + rr, y); ctx.closePath();
+  }
+
+  // the bezel around the arena, so the game reads as a contained stage and not a full-bleed view
+  function drawStageFrame() {
+    const x = stageX, y = stageY, w = stageW, h = stageH, r = 14;
+    ctx.save();
+    ctx.beginPath(); roundRectPath(x - 7, y - 7, w + 14, h + 14, r + 7);
+    ctx.strokeStyle = "rgba(148,163,184,0.18)"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); roundRectPath(x - 2, y - 2, w + 4, h + 4, r + 2);
+    ctx.strokeStyle = "rgba(245,185,66,0.55)"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
+  }
+
   function draw() {
+    // the screen behind the stage
+    ctx.setTransform(dprNow, 0, 0, dprNow, 0, 0);
+    ctx.fillStyle = "#04060b"; ctx.fillRect(0, 0, VW, VH);
+    const glow = ctx.createRadialGradient(stageX + stageW / 2, stageY + stageH / 2, Math.min(stageW, stageH) * 0.3, stageX + stageW / 2, stageY + stageH / 2, Math.max(stageW, stageH) * 0.85);
+    glow.addColorStop(0, "rgba(56,189,248,0.09)"); glow.addColorStop(1, "rgba(56,189,248,0)");
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, VW, VH);
+
+    // everything below draws in world units, clipped to the stage
+    ctx.save();
+    ctx.setTransform(dprNow * SC, 0, 0, dprNow * SC, dprNow * stageX, dprNow * stageY);
+    roundRectPath(0, 0, W, H, 16 / SC); ctx.clip();
     ctx.save();
     if (shakeT > 0) ctx.translate((Math.random() - 0.5) * shakeMag * 2, (Math.random() - 0.5) * shakeMag * 2);
     drawBg();
     drawPlatforms(platforms, true);
-    // a ledge the hero is standing under is drawn in front of him, so he passes behind it
+    // a plank is drawn in front of a fighter only when the whole slab, brackets and all, sits above his
+    // head; anything lower is drawn behind him, so a plank can never cross his face
     const underPlat = pl => {
-      const lvl = pl.h;
-      const inside = (x, z) => x > pl.x1 - 6 && x < pl.x2 + 6 && z < lvl - 8;
+      const slabBottom = pl.h - pl.th - Math.round(pl.th * 1.7) - 6;
+      const inside = (x, z) => x > pl.x1 - 6 && x < pl.x2 + 6 && (slabBottom - z) > heroH();
       return inside(player.x, player.z) || !!(enemy && enemy.hp > 0 && inside(enemy.x, enemy.z));
     };
     const front = platforms.filter(underPlat);
@@ -1230,6 +1303,8 @@
 
     if (flash.a > 0) { ctx.fillStyle = flash.c; ctx.globalAlpha = flash.a; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
     ctx.restore();
+    ctx.restore();
+    drawStageFrame();
   }
 
   function loop(now) {
@@ -1239,7 +1314,7 @@
 
   function reset() {
     paused = false; over = false; clearInput(); wave = 1; kills = 0; pendingLoot = null;
-    player.hp = player.maxHp; player.shield = 0; player.z = 0; player.vz = 0; player.air = false; player.x = Math.max(65, W * 0.22);
+    player.hp = player.maxHp; player.shield = 0; player.z = 0; player.vz = 0; player.air = false; player.x = platforms.length ? (platforms[0].x1 + platforms[0].x2) / 2 : W * 0.22;
     player.pocket = [{ abilityId: "ember_slash", cd: 0 }, { abilityId: "wind_step", cd: 0 }, { abilityId: null, cd: 0 }];
     particles.length = slashes.length = waves.length = bolts.length = ghosts.length = floats.length = 0;
     beams.length = callouts.length = impacts.length = 0; slotPulse[0] = slotPulse[1] = slotPulse[2] = 0; powerFx.a = 0;
