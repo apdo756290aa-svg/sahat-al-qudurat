@@ -155,13 +155,14 @@
 
 
   // ===== sprite assets (sliced from his sheet) =====
+  const __ASSETS = globalThis.__ASSETS;
   const IMG = (s) => { const i = new Image(); i.src = s; return i; };
   const SPR = {
-    heroIdle: IMG(window.__ASSETS.a0),
-    heroRun: [IMG(window.__ASSETS.a1),IMG(window.__ASSETS.a2),IMG(window.__ASSETS.a3),IMG(window.__ASSETS.a4),IMG(window.__ASSETS.a5),IMG(window.__ASSETS.a6),IMG(window.__ASSETS.a7),IMG(window.__ASSETS.a8)],
-    zomWalk: [IMG(window.__ASSETS.a9),IMG(window.__ASSETS.a10),IMG(window.__ASSETS.a11),IMG(window.__ASSETS.a12)],
-    zomIdle: IMG(window.__ASSETS.a13),
-    dungeon: IMG(window.__ASSETS.a14)
+    heroIdle: IMG(__ASSETS.a0),
+    heroRun: [IMG(__ASSETS.a1),IMG(__ASSETS.a2),IMG(__ASSETS.a3),IMG(__ASSETS.a4),IMG(__ASSETS.a5),IMG(__ASSETS.a6),IMG(__ASSETS.a7),IMG(__ASSETS.a8)],
+    zomWalk: [IMG(__ASSETS.a9),IMG(__ASSETS.a10),IMG(__ASSETS.a11),IMG(__ASSETS.a12)],
+    zomIdle: IMG(__ASSETS.a13),
+    dungeon: IMG(__ASSETS.a14)
   };
   let assetsReady = 0;
   const assetList = [SPR.heroIdle, SPR.zomIdle, SPR.dungeon, ...SPR.heroRun, ...SPR.zomWalk];
