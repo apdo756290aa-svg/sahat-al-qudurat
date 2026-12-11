@@ -202,7 +202,7 @@
 
   const player = {
     x: 200, y: 0, z: 0, vz: 0, hp: 100, maxHp: 100, speed: 265, facing: 1,
-    slashCd: 0, shield: 0, swing: 0, hurt: 0, walkPhase: 0,
+    slashCd: 0, shield: 0, swing: 0, hurt: 0, walkPhase: 0, air: false, jumpCd: 0,
     pocket: [
       { abilityId: "ember_slash", cd: 0 },
       { abilityId: "wind_step", cd: 0 },
@@ -213,10 +213,41 @@
 
   const GRAV = 2100, JUMP_V = 760;
   function spriteScale() { return Math.max(0.45, Math.min(1.05, Math.min(H / 800, W / 520) * 0.78)); }
+
+  // ===== the wooden ledges are real ground now: one-way platforms =====
+  // you can jump up through them, land on top, walk along and drop off the edge
+  let platforms = [];
+  function buildPlatforms() {
+    const s = spriteScale();
+    const heroH = (SPR.heroIdle.height || 169) * s;
+    const hi = Math.round(Math.max(80, Math.min(120, heroH * 0.78)));
+    const lo = Math.round(hi * 0.64);
+    const pw = Math.round(Math.max(104, Math.min(300, W * 0.26)));
+    const mk = (cx, hgt) => {
+      const x1 = Math.max(16, Math.round(cx - pw / 2));
+      const x2 = Math.min(W - 16, Math.round(cx + pw / 2));
+      return { x1, x2, top: Math.round(groundY - hgt), th: Math.round(Math.max(12, Math.min(22, 14 * s + 7))) };
+    };
+    platforms = [mk(W * 0.26, hi), mk(W * 0.74, lo)];
+    if (W >= 900) platforms.push(mk(W * 0.5, Math.min(128, Math.round(hi * 1.06))));
+  }
+  // the highest surface at or below `fromZ` under this x (0 = the floor)
+  function supportAt(x, fromZ) {
+    let best = 0;
+    for (const pl of platforms) {
+      if (x < pl.x1 - 10 || x > pl.x2 + 10) continue;
+      const lvl = groundY - pl.top;
+      if (lvl <= fromZ + 1 && lvl > best) best = lvl;
+    }
+    return best;
+  }
+  function feetP() { return groundY - player.z; }
+  function feetE() { return groundY - (enemy ? enemy.z : 0); }
+
   function jump() {
-    if (paused || over || player.z > 0) return;
-    player.vz = JUMP_V;
-    addParticles(player.x, groundY, "#94a3b8", 8, 30, 120, 420, 3);
+    if (paused || over || player.air) return;
+    player.vz = JUMP_V; player.air = true;
+    addParticles(player.x, feetP(), "#94a3b8", 8, 30, 120, 420, 3);
   }
   function drawSprite(img, x, feetY, facing, sc, alpha = 1, bright = 0) {
     if (!img || !img.complete || !img.naturalWidth) return;
@@ -363,8 +394,8 @@
         sz: 1.6 + Math.random() * (sz || 2.6), life: d, max: d });
     }
   }
-  function addScorch(x, c, w, dur) {
-    fx.push({ kind: "scorch", x, y: groundY + 2, w: w || 60, c, life: dur || 1.7, max: dur || 1.7, layer: 0 });
+  function addScorch(x, c, w, dur, y) {
+    fx.push({ kind: "scorch", x, y: (y == null ? groundY : y) + 2, w: w || 60, c, life: dur || 1.7, max: dur || 1.7, layer: 0 });
   }
   function addAura(x, y, c, r, dur) {
     fx.push({ kind: "aura", x, y, r: r || 58, c, life: dur || 0.35, max: dur || 0.35, layer: 1 });
@@ -404,7 +435,9 @@
 
     player.y = groundY;
     player.x = Math.max(45, Math.min(W - 45, player.x));
-    if (enemy) { enemy.y = groundY; enemy.x = Math.max(80, Math.min(W - 55, enemy.x)); }
+    player.z = 0; player.vz = 0; player.air = false;
+    if (enemy) { enemy.y = groundY; enemy.x = Math.max(80, Math.min(W - 55, enemy.x)); enemy.z = 0; enemy.vz = 0; enemy.air = false; }
+    buildPlatforms();
     if (!motes.length) {
       for (let i = 0; i < 20; i++) motes.push({ x: Math.random() * W, y: Math.random() * H, vy: -14 - Math.random() * 20, sz: 2 + Math.random() * 2, c: i % 2 ? "#f59e0b" : "#38bdf8", a: 0.18 + Math.random() * 0.35 });
     } else motes.forEach(m => { if (m.x > W) m.x = Math.random() * W; if (m.y > H) m.y = Math.random() * H; });
@@ -471,7 +504,8 @@
       name: tpl.name, abilityId: tpl.abilityId, x: Math.max(140, W - 160), y: groundY,
       hp: Math.round(tpl.hp * sc), maxHp: Math.round(tpl.hp * sc), speed: tpl.speed,
       armor: tpl.armor, accent: tpl.accent, aura: tpl.aura, facing: -1,
-      atkTimer: 1.4, swing: 0, hurt: 0, slow: 0, stun: 0, walkPhase: 0
+      atkTimer: 1.4, swing: 0, hurt: 0, slow: 0, stun: 0, walkPhase: 0,
+      z: 0, vz: 0, air: false, jumpCd: 0
     };
     addWave(enemy.x, enemy.y - 36, enemy.accent, 105, 4);
     addParticles(enemy.x, enemy.y - 36, enemy.aura, 20, 60, 200, 120, 4);
@@ -496,13 +530,13 @@
     player.slashCd = 0.42;
     player.swing = SWING_T;
     const dx = enemy.x - player.x;
-    const hit = Math.abs(dx) <= 108 && (!dx || Math.sign(dx) === player.facing);
-    const ax = player.x + player.facing * 50, ay = groundY - 46;
+    const hit = Math.abs(dx) <= 108 && Math.abs(player.z - enemy.z) < 74 && (!dx || Math.sign(dx) === player.facing);
+    const ax = player.x + player.facing * 50, ay = feetP() - 46;
     slashes.push({ x: ax, y: ay, f: player.facing, r: 60, c: "#38bdf8", g: "#f0f9ff", life: 0.26, max: 0.26 });
     addParticles(ax, ay, "#bae6fd", 7, 60, 220, 140, 3);
     if (hit) {
       shake(6, 0.14); hitstop = 0.05;
-      addParticles(enemy.x, groundY - 44, "#7dd3fc", 16, 120, 330, 260, 4);
+      addParticles(enemy.x, feetE() - 44, "#7dd3fc", 16, 120, 330, 260, 4);
       dmgEnemy(13, "ضربة نصل", "#7dd3fc", false);
     }
   }
@@ -514,13 +548,15 @@
     const st = evalPocket()[idx];
     const ab = ABILITIES[s.abilityId];
     if (s.cd > 0) return banner(`${ab.name} قيد الشحن...`);
+    // the plane each fighter stands on (floor or ledge); every effect reads from these
+    const gy = feetP(), ey = feetE();
 
     s.cd = ab.cd;
     player.swing = SWING_T;
     slotPulse[idx] = 0.5;
     addCallout(ab.name, ab.glow);
     powerFx.c = ab.color; powerFx.a = 0.8;
-    addImpact(player.x + player.facing * 10, groundY - 46, ab.color, 0.85);
+    addImpact(player.x + player.facing * 10, gy - 46, ab.color, 0.85);
     shake(4, 0.1);
     const dmg = Math.round(ab.dmg * st.mult);
     const syn = st.state === "synergy";
@@ -530,7 +566,6 @@
 
     // the way the hero is squared up to the enemy; every effect reads from this
     const toward = (enemy && enemy.hp > 0) ? (Math.sign(enemy.x - player.x) || player.facing) : player.facing;
-
     if (ab.id === "wind_step") {
       // the leap aims at the enemy and stops one body-length short, so it never passes through
       const sx = player.x, dd = toward;
@@ -541,91 +576,91 @@
         else tx = sx;
       }
       tx = Math.max(45, Math.min(W - 45, tx));
-      for (let i = 1; i <= 6; i++) ghosts.push({ x: sx + (tx - sx) * (i / 7), y: player.y, f: dd, c: "#34d399", life: 0.3, max: 0.3 });
+      for (let i = 1; i <= 6; i++) ghosts.push({ x: sx + (tx - sx) * (i / 7), y: gy, f: dd, c: "#34d399", life: 0.3, max: 0.3 });
       player.x = tx; player.facing = dd;
-      addStreaks(sx, groundY - 44, "#6ee7b7", 14, dd);
-      beams.push({ x1: sx, y1: groundY - 44, x2: tx, y2: groundY - 44, c: "#34d399", life: 0.26, max: 0.26, w: 1.2 });
-      addRing(tx, groundY - 2, { r0: 14, r1: 130, c: "#34d399", sq: 0.3, lw: 7, layer: 0, dur: 0.5 });
-      addRing(tx, groundY - 46, { r0: 10, r1: 96, c: "#a7f3d0", lw: 5, dur: 0.34 });
-      addVortex(tx, groundY - 44, "#34d399", "#a7f3d0", 0.55);
-      addSparks(tx, groundY - 42, "#6ee7b7", 24, 120, 340, -40, 2.6);
-      addMist(tx, groundY - 32, "#34d399", 6, 0.55);
-      addAura(tx, groundY - 46, "#34d399", 56, 0.34);
+      addStreaks(sx, gy - 44, "#6ee7b7", 14, dd);
+      beams.push({ x1: sx, y1: gy - 44, x2: tx, y2: gy - 44, c: "#34d399", life: 0.26, max: 0.26, w: 1.2 });
+      addRing(tx, gy - 2, { r0: 14, r1: 130, c: "#34d399", sq: 0.3, lw: 7, layer: 0, dur: 0.5 });
+      addRing(tx, gy - 46, { r0: 10, r1: 96, c: "#a7f3d0", lw: 5, dur: 0.34 });
+      addVortex(tx, gy - 44, "#34d399", "#a7f3d0", 0.55);
+      addSparks(tx, gy - 42, "#6ee7b7", 24, 120, 340, -40, 2.6);
+      addMist(tx, gy - 32, "#34d399", 6, 0.55);
+      addAura(tx, gy - 46, "#34d399", 56, 0.34);
     } else if (ab.id === "frost_ward") {
       player.shield = Math.min(40, player.shield + 18);
       enemy.slow = 2.6;
-      addSigil(player.x, groundY - 2, "#7dd3fc", 98, 1.0, 2.6);
-      addRing(player.x, groundY - 4, { r0: 16, r1: 132, c: "#38bdf8", sq: 0.3, lw: 7, layer: 0, dur: 0.55 });
-      addRing(player.x, groundY - 44, { r0: 12, r1: 90, c: "#bae6fd", lw: 5, dur: 0.4 });
-      addShards(player.x, groundY - 8, "#38bdf8", "#e0f2fe", 14, 250, 0.55, 700);
-      addMist(player.x, groundY - 36, "#7dd3fc", 7, 0.7);
-      addSparks(player.x, groundY - 44, "#bae6fd", 22, 90, 300, -60, 2.4);
-      addRing(player.x, groundY - 46, { r0: 8, r1: 104, c: "#bae6fd", lw: 6, dur: 0.34 });
-      addAura(player.x, groundY - 46, "#7dd3fc", 62, 0.4);
-      beams.push({ x1: player.x, y1: groundY - 46, x2: enemy.x, y2: groundY - 44, c: "#7dd3fc", life: 0.34, max: 0.34, w: 1.5 });
+      addSigil(player.x, gy - 2, "#7dd3fc", 98, 1.0, 2.6);
+      addRing(player.x, gy - 4, { r0: 16, r1: 132, c: "#38bdf8", sq: 0.3, lw: 7, layer: 0, dur: 0.55 });
+      addRing(player.x, gy - 44, { r0: 12, r1: 90, c: "#bae6fd", lw: 5, dur: 0.4 });
+      addShards(player.x, gy - 8, "#38bdf8", "#e0f2fe", 14, 250, 0.55, 700);
+      addMist(player.x, gy - 36, "#7dd3fc", 7, 0.7);
+      addSparks(player.x, gy - 44, "#bae6fd", 22, 90, 300, -60, 2.4);
+      addRing(player.x, gy - 46, { r0: 8, r1: 104, c: "#bae6fd", lw: 6, dur: 0.34 });
+      addAura(player.x, gy - 46, "#7dd3fc", 62, 0.4);
+      beams.push({ x1: player.x, y1: gy - 46, x2: enemy.x, y2: ey - 44, c: "#7dd3fc", life: 0.34, max: 0.34, w: 1.5 });
       for (let i = 0; i <= 8; i++) {
         const k = i / 8;
-        addSparks(player.x + (enemy.x - player.x) * k, groundY - 46 - Math.sin(k * Math.PI) * 14, "#e0f2fe", 2, 26, 90, -30, 1.8);
+        addSparks(player.x + (enemy.x - player.x) * k, gy - 46 - Math.sin(k * Math.PI) * 14, "#e0f2fe", 2, 26, 90, -30, 1.8);
       }
-      addSigil(enemy.x, groundY - 2, "#7dd3fc", 76, 0.9, -2.2);
-      addShards(enemy.x, groundY - 6, "#38bdf8", "#f0f9ff", 10, 200, 0.6, 620);
-      addRing(enemy.x, groundY - 4, { r0: 10, r1: 96, c: "#7dd3fc", sq: 0.32, lw: 5, layer: 0, dur: 0.45 });
-      addMist(enemy.x, groundY - 42, "#7dd3fc", 6, 0.8);
-      addScorch(player.x, "#0e7490", 70, 2.0);
-      addScorch(enemy.x, "#0e7490", 58, 1.8);
-      addImpact(enemy.x, groundY - 50, "#bae6fd", 1.2);
+      addSigil(enemy.x, ey - 2, "#7dd3fc", 76, 0.9, -2.2);
+      addShards(enemy.x, ey - 6, "#38bdf8", "#f0f9ff", 10, 200, 0.6, 620);
+      addRing(enemy.x, ey - 4, { r0: 10, r1: 96, c: "#7dd3fc", sq: 0.32, lw: 5, layer: 0, dur: 0.45 });
+      addMist(enemy.x, ey - 42, "#7dd3fc", 6, 0.8);
+      addScorch(player.x, "#0e7490", 70, 2.0, gy);
+      addScorch(enemy.x, "#0e7490", 58, 1.8, ey);
+      addImpact(enemy.x, ey - 50, "#bae6fd", 1.2);
     } else if (ab.id === "void_pulse") {
       enemy.x = Math.max(45, Math.min(W - 45, enemy.x + Math.sign(player.x - enemy.x) * 72));
-      addAura(player.x, groundY - 46, "#c084fc", 58, 0.36);
-      addRing(player.x, groundY - 50, { r0: 8, r1: 58, c: "#e879f9", lw: 5, dur: 0.28 });
-      addStreaks(enemy.x, groundY - 50, "#c084fc", 12, Math.sign(player.x - enemy.x) || 1);
-      addOrb(player.x + player.facing * 34, groundY - 52, enemy.x, groundY - 50, "#c084fc", "#f5d0fe", 0.27, 15, () => {
-        addRing(enemy.x, groundY - 50, { r0: 108, r1: 8, c: "#c084fc", lw: 8, dur: 0.36 });
-        addRing(enemy.x, groundY - 50, { r0: 6, r1: 155, c: "#e879f9", lw: 6, dur: 0.5 });
-        addRing(enemy.x, groundY - 2, { r0: 10, r1: 132, c: "#c084fc", sq: 0.3, lw: 6, layer: 0, dur: 0.5 });
-        addSparks(enemy.x, groundY - 50, "#f0abfc", 28, 140, 420, 40, 2.8);
-        addSparks(enemy.x, groundY - 50, "#7c3aed", 16, 60, 200, -90, 3.6);
-        addMist(enemy.x, groundY - 46, "#a855f7", 7, 0.7);
-        addTendrils(enemy.x, groundY - 50, "#c084fc", 7);
-        addImpact(enemy.x, groundY - 50, "#e879f9", 1.5);
-        addScorch(enemy.x, "#3b0764", 68, 1.8);
+      addAura(player.x, gy - 46, "#c084fc", 58, 0.36);
+      addRing(player.x, gy - 50, { r0: 8, r1: 58, c: "#e879f9", lw: 5, dur: 0.28 });
+      addStreaks(enemy.x, ey - 50, "#c084fc", 12, Math.sign(player.x - enemy.x) || 1);
+      addOrb(player.x + player.facing * 34, gy - 52, enemy.x, ey - 50, "#c084fc", "#f5d0fe", 0.27, 15, () => {
+        addRing(enemy.x, ey - 50, { r0: 108, r1: 8, c: "#c084fc", lw: 8, dur: 0.36 });
+        addRing(enemy.x, ey - 50, { r0: 6, r1: 155, c: "#e879f9", lw: 6, dur: 0.5 });
+        addRing(enemy.x, ey - 2, { r0: 10, r1: 132, c: "#c084fc", sq: 0.3, lw: 6, layer: 0, dur: 0.5 });
+        addSparks(enemy.x, ey - 50, "#f0abfc", 28, 140, 420, 40, 2.8);
+        addSparks(enemy.x, ey - 50, "#7c3aed", 16, 60, 200, -90, 3.6);
+        addMist(enemy.x, ey - 46, "#a855f7", 7, 0.7);
+        addTendrils(enemy.x, ey - 50, "#c084fc", 7);
+        addImpact(enemy.x, ey - 50, "#e879f9", 1.5);
+        addScorch(enemy.x, "#3b0764", 68, 1.8, ey);
       }, true);
     } else if (ab.id === "thunder_arc") {
       enemy.stun = 0.8;
-      addAura(player.x, groundY - 46, "#facc15", 54, 0.3);
-      addBolt(player.x + player.facing * 26, groundY - 48, enemy.x, groundY - 46, "#facc15", { w: 5, life: 0.3, fork: 3, jag: 40 });
-      addBolt(enemy.x, -20, enemy.x, groundY - 44, "#fef08a", { w: 7, life: 0.34, fork: 4, seg: 12, jag: 46 });
-      addBolt(enemy.x, groundY - 5, enemy.x + 95, groundY - 5, "#fde047", { w: 3, life: 0.26, seg: 6, jag: 20 });
-      addBolt(enemy.x, groundY - 5, enemy.x - 95, groundY - 5, "#fde047", { w: 3, life: 0.26, seg: 6, jag: 20 });
-      addRing(enemy.x, groundY - 4, { r0: 8, r1: 145, c: "#facc15", sq: 0.3, lw: 7, layer: 0, dur: 0.5 });
-      addRing(enemy.x, groundY - 46, { r0: 10, r1: 112, c: "#fef08a", lw: 6, dur: 0.36 });
-      addSparks(enemy.x, groundY - 46, "#fde047", 32, 160, 460, 120, 2.8);
-      addSparks(enemy.x, groundY - 46, "#fffbeb", 14, 60, 180, -20, 2);
-      addImpact(enemy.x, groundY - 50, "#fde047", 1.5);
-      addScorch(enemy.x, "#3f2a05", 64, 1.6);
+      addAura(player.x, gy - 46, "#facc15", 54, 0.3);
+      addBolt(player.x + player.facing * 26, gy - 48, enemy.x, ey - 46, "#facc15", { w: 5, life: 0.3, fork: 3, jag: 40 });
+      addBolt(enemy.x, -20, enemy.x, ey - 44, "#fef08a", { w: 7, life: 0.34, fork: 4, seg: 12, jag: 46 });
+      addBolt(enemy.x, ey - 5, enemy.x + 95, ey - 5, "#fde047", { w: 3, life: 0.26, seg: 6, jag: 20 });
+      addBolt(enemy.x, ey - 5, enemy.x - 95, ey - 5, "#fde047", { w: 3, life: 0.26, seg: 6, jag: 20 });
+      addRing(enemy.x, ey - 4, { r0: 8, r1: 145, c: "#facc15", sq: 0.3, lw: 7, layer: 0, dur: 0.5 });
+      addRing(enemy.x, ey - 46, { r0: 10, r1: 112, c: "#fef08a", lw: 6, dur: 0.36 });
+      addSparks(enemy.x, ey - 46, "#fde047", 32, 160, 460, 120, 2.8);
+      addSparks(enemy.x, ey - 46, "#fffbeb", 14, 60, 180, -20, 2);
+      addImpact(enemy.x, ey - 50, "#fde047", 1.5);
+      addScorch(enemy.x, "#3f2a05", 64, 1.6, ey);
       flashScreen("#fef9c3", 0.32);
     } else if (ab.id === "iron_quake") {
       const ix = player.x + player.facing * 72;
-      addCracks(ix, groundY - 2, "#fde047", 7, 155, 1.0);
-      addRing(ix, groundY - 2, { r0: 12, r1: 195, c: "#eab308", sq: 0.26, lw: 9, layer: 0, dur: 0.6 });
-      addRing(ix, groundY - 4, { r0: 8, r1: 122, c: "#fde047", sq: 0.3, lw: 5, layer: 0, dur: 0.42 });
-      addShards(ix, groundY - 8, "#3f3f46", "#fde047", 16, 430, 0.9, 900);
-      addParticles(ix, groundY - 8, "#a16207", 26, 120, 420, 620, 6);
-      addMist(ix, groundY - 12, "#ca8a04", 8, 0.9);
-      addSparks(ix, groundY - 8, "#fde047", 26, 140, 460, 420, 2.8);
-      addImpact(ix, groundY - 16, "#eab308", 1.6);
-      addScorch(ix, "#422006", 78, 2.2);
+      addCracks(ix, gy - 2, "#fde047", 7, 155, 1.0);
+      addRing(ix, gy - 2, { r0: 12, r1: 195, c: "#eab308", sq: 0.26, lw: 9, layer: 0, dur: 0.6 });
+      addRing(ix, gy - 4, { r0: 8, r1: 122, c: "#fde047", sq: 0.3, lw: 5, layer: 0, dur: 0.42 });
+      addShards(ix, gy - 8, "#3f3f46", "#fde047", 16, 430, 0.9, 900);
+      addParticles(ix, gy - 8, "#a16207", 26, 120, 420, 620, 6);
+      addMist(ix, gy - 12, "#ca8a04", 8, 0.9);
+      addSparks(ix, gy - 8, "#fde047", 26, 140, 460, 420, 2.8);
+      addImpact(ix, gy - 16, "#eab308", 1.6);
+      addScorch(ix, "#422006", 78, 2.2, gy);
       shake(14, 0.3);
     } else if (ab.id === "ember_slash") {
       const bx = player.x + player.facing * 58;
-      slashes.push({ x: bx, y: groundY - 38, f: player.facing, r: 94, c: "#ea580c", g: "#fde68a", life: 0.34, max: 0.34, teeth: true });
-      addAura(player.x, groundY - 46, "#f97316", 56, 0.34);
-      addSparks(bx, groundY - 40, "#fb923c", 34, 120, 400, -70, 2.8);
-      addSparks(bx, groundY - 40, "#fef08a", 16, 80, 240, -120, 2);
-      addRing(enemy.x, groundY - 2, { r0: 10, r1: 124, c: "#f97316", sq: 0.3, lw: 6, layer: 0, dur: 0.5 });
-      addMist(enemy.x, groundY - 44, "#ea580c", 6, 0.6);
-      addScorch(enemy.x, "#7c2d12", 62, 1.8);
-      addImpact(enemy.x, groundY - 50, "#fb923c", 1.3);
+      slashes.push({ x: bx, y: gy - 38, f: player.facing, r: 94, c: "#ea580c", g: "#fde68a", life: 0.34, max: 0.34, teeth: true });
+      addAura(player.x, gy - 46, "#f97316", 56, 0.34);
+      addSparks(bx, gy - 40, "#fb923c", 34, 120, 400, -70, 2.8);
+      addSparks(bx, gy - 40, "#fef08a", 16, 80, 240, -120, 2);
+      addRing(enemy.x, ey - 2, { r0: 10, r1: 124, c: "#f97316", sq: 0.3, lw: 6, layer: 0, dur: 0.5 });
+      addMist(enemy.x, ey - 44, "#ea580c", 6, 0.6);
+      addScorch(enemy.x, "#7c2d12", 62, 1.8, ey);
+      addImpact(enemy.x, ey - 50, "#fb923c", 1.3);
     }
 
     if (Math.abs(enemy.x - player.x) <= ab.range) {
@@ -634,29 +669,30 @@
       if (ab.id === "ember_slash") {
         setTimeout(() => {
           if (enemy && enemy.hp > 0 && !over) {
-            addParticles(enemy.x, groundY - 42, "#f97316", 14, 40, 150, -60, 4);
-            addSparks(enemy.x, groundY - 44, "#fdba74", 16, 40, 150, -180, 2.4);
-            addRing(enemy.x, groundY - 44, { r0: 8, r1: 76, c: "#f97316", lw: 4, dur: 0.32 });
+            addParticles(enemy.x, ey - 42, "#f97316", 14, 40, 150, -60, 4);
+            addSparks(enemy.x, ey - 44, "#fdba74", 16, 40, 150, -180, 2.4);
+            addRing(enemy.x, ey - 44, { r0: 8, r1: 76, c: "#f97316", lw: 4, dur: 0.32 });
             dmgEnemy(8, "حرق الجمر", "#fb923c", false);
           }
         }, 360);
       }
-    } else addFloat(player.x, groundY - 84, "خارج المدى!", "#94a3b8", 0.95);
+    } else addFloat(player.x, gy - 84, "خارج المدى!", "#94a3b8", 0.95);
     renderSlots();
   }
 
   function dmgEnemy(amt, lbl, col, crit) {
     if (!enemy || enemy.hp <= 0) return;
     enemy.hp -= amt; enemy.hurt = 0.16;
-    addImpact(enemy.x, groundY - 50, col, crit ? 1.45 : 1.05);
+    const ey = feetE();
+    addImpact(enemy.x, ey - 50, col, crit ? 1.45 : 1.05);
     enemy.x = Math.max(80, Math.min(W - 55, enemy.x + Math.sign(enemy.x - player.x) * (crit ? 12 : 7)));
-    addFloat(enemy.x, groundY - 96, crit ? `-${amt} ${lbl}!` : `-${amt} ${lbl}`, col, crit ? 1.55 : 1.2);
+    addFloat(enemy.x, ey - 96, crit ? `-${amt} ${lbl}!` : `-${amt} ${lbl}`, col, crit ? 1.55 : 1.2);
     updateHud();
     if (enemy.hp <= 0) {
       enemy.hp = 0; kills += 1;
       shake(14, 0.32); flashScreen("#f59e0b", 0.28);
-      addWave(enemy.x, groundY - 40, enemy.accent, 180, 6);
-      addParticles(enemy.x, groundY - 40, enemy.aura, 38, 90, 400, 220, 5);
+      addWave(enemy.x, ey - 40, enemy.accent, 180, 6);
+      addParticles(enemy.x, ey - 40, enemy.aura, 38, 90, 400, 220, 5);
       updateHud();
       setTimeout(() => { if (!over) openLoot(enemy.abilityId); }, 260);
     }
@@ -664,16 +700,17 @@
 
   function dmgPlayer(amt) {
     if (over || paused) return;
+    const gy = feetP();
     let rem = amt;
     if (player.shield > 0) {
       const ab = Math.min(player.shield, rem);
       player.shield -= ab; rem -= ab;
-      if (ab > 0) { addParticles(player.x, groundY - 40, "#38bdf8", 12, 70, 210, 140, 4); addFloat(player.x, groundY - 94, `درع -${Math.ceil(ab)}`, "#38bdf8", 1); }
+      if (ab > 0) { addParticles(player.x, gy - 40, "#38bdf8", 12, 70, 210, 140, 4); addFloat(player.x, gy - 94, `درع -${Math.ceil(ab)}`, "#38bdf8", 1); }
     }
     if (rem > 0) {
       player.hp -= rem; player.hurt = 0.18;
-      shake(8, 0.16); addParticles(player.x, groundY - 38, "#ef4444", 14, 80, 230, 230, 4);
-      addFloat(player.x, groundY - 78, `-${Math.ceil(rem)}`, "#f87171", 1.05);
+      shake(8, 0.16); addParticles(player.x, gy - 38, "#ef4444", 14, 80, 230, 230, 4);
+      addFloat(player.x, gy - 78, `-${Math.ceil(rem)}`, "#f87171", 1.05);
     }
     updateHud();
     if (player.hp <= 0) {
@@ -725,32 +762,48 @@
     player.hurt = Math.max(0, player.hurt - dt);
     player.pocket.forEach(s => { if (s.cd > 0) s.cd = Math.max(0, s.cd - dt); });
 
-    if (player.z > 0 || player.vz !== 0) {
-      player.z += player.vz * dt; player.vz -= GRAV * dt;
-      if (player.z <= 0) { player.z = 0; player.vz = 0; }
-    }
     const dir = (input.r ? 1 : 0) - (input.l ? 1 : 0);
     if (dir) {
       player.facing = dir;
       player.x = Math.max(45, Math.min(W - 45, player.x + dir * player.speed * dt));
       player.walkPhase += dt * 13;
-      // the hero cannot walk through the enemy: keep one body width between them
-      if (enemy && enemy.hp > 0) {
+      // the hero cannot walk through the enemy on the same level: keep one body width between them
+      if (enemy && enemy.hp > 0 && Math.abs(player.z - enemy.z) < 40) {
         const gap = player.x - enemy.x;
         if (Math.abs(gap) < 58) player.x = Math.max(45, Math.min(W - 45, enemy.x + (gap >= 0 ? 58 : -58)));
       }
     } else player.walkPhase = 0;
+
+    // vertical: gravity, then land on the highest ledge under the feet (or walk off and drop)
+    const pz0 = player.z;
+    player.vz -= GRAV * dt;
+    player.z += player.vz * dt;
+    const pSurf = supportAt(player.x, pz0);
+    if (player.vz <= 0 && player.z <= pSurf) {
+      if (player.air && player.vz < -260) {
+        addParticles(player.x, groundY - pSurf, "#cbd5e1", 6, 26, 90, 380, 3);
+        shake(2, 0.06);
+      }
+      player.z = pSurf; player.vz = 0; player.air = false;
+    } else if (player.z > pSurf + 0.6) player.air = true;
 
     if (enemy && enemy.hp > 0) {
       enemy.swing = Math.max(0, enemy.swing - dt);
       enemy.hurt = Math.max(0, enemy.hurt - dt);
       if (enemy.slow > 0) enemy.slow = Math.max(0, enemy.slow - dt);
       if (enemy.stun > 0) enemy.stun = Math.max(0, enemy.stun - dt);
+      enemy.jumpCd = Math.max(0, (enemy.jumpCd || 0) - dt);
       const dx = player.x - enemy.x;
+      const lvlGap = player.z - enemy.z;
       enemy.facing = dx >= 0 ? 1 : -1;
+      // it climbs after you: a hop up onto the ledge instead of pacing underneath it
+      if (!enemy.air && enemy.stun <= 0 && lvlGap > 30 && Math.abs(dx) < 190 && enemy.jumpCd <= 0) {
+        enemy.vz = JUMP_V * 0.99; enemy.air = true; enemy.jumpCd = 0.55;
+        addParticles(enemy.x, groundY - enemy.z, enemy.aura, 8, 26, 100, 380, 3);
+      }
       if (enemy.stun <= 0) {
         const sm = enemy.slow > 0 ? 0.48 : 1;
-        if (Math.abs(dx) > 74) {
+        if (Math.abs(dx) > 74 || Math.abs(lvlGap) > 46) {
           enemy.x += enemy.facing * enemy.speed * sm * dt;
           enemy.walkPhase += dt * 11;
         } else {
@@ -758,11 +811,20 @@
           enemy.atkTimer -= dt;
           if (enemy.atkTimer <= 0) {
             enemy.atkTimer = 1.45; enemy.swing = 0.26;
-            slashes.push({ x: enemy.x + enemy.facing * 40, y: groundY - 38, f: enemy.facing, r: 50, c: enemy.accent, g: enemy.aura, life: 0.22, max: 0.22 });
+            slashes.push({ x: enemy.x + enemy.facing * 40, y: feetE() - 38, f: enemy.facing, r: 50, c: enemy.accent, g: enemy.aura, life: 0.22, max: 0.22 });
             dmgPlayer(Math.round((11 + wave * 2) * (enemy.slow > 0 ? 0.8 : 1)));
           }
         }
       }
+      enemy.x = Math.max(80, Math.min(W - 55, enemy.x));
+      const ez0 = enemy.z;
+      enemy.vz -= GRAV * dt;
+      enemy.z += enemy.vz * dt;
+      const eSurf = supportAt(enemy.x, ez0);
+      if (enemy.vz <= 0 && enemy.z <= eSurf) {
+        if (enemy.air && enemy.vz < -260) addParticles(enemy.x, groundY - eSurf, enemy.aura, 6, 26, 90, 380, 3);
+        enemy.z = eSurf; enemy.vz = 0; enemy.air = false;
+      } else if (enemy.z > eSurf + 0.6) enemy.air = true;
     }
 
     for (let i = particles.length - 1; i >= 0; i--) { const p = particles[i]; p.life -= dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.life <= 0) particles.splice(i, 1); }
@@ -777,7 +839,7 @@
     for (let i = fx.length - 1; i >= 0; i--) {
       const o = fx[i]; o.life -= dt;
       if (o.kind === "orb") {
-        if (o.track && enemy && enemy.hp > 0) { o.tx = enemy.x; o.ty = groundY - 50; }
+        if (o.track && enemy && enemy.hp > 0) { o.tx = enemy.x; o.ty = feetE() - 50; }
         const k = Math.min(1, 1 - o.life / o.max);
         o.x = o.x0 + (o.tx - o.x0) * k; o.y = o.y0 + (o.ty - o.y0) * k - Math.sin(k * Math.PI) * 26;
       } else if (o.kind === "shard") {
@@ -795,6 +857,42 @@
     if (powerFx.a > 0) powerFx.a = Math.max(0, powerFx.a - dt * 2.4);
     motes.forEach(m => { m.y += m.vy * dt; if (m.y < -10) { m.y = groundY - 8; m.x = Math.random() * W; } });
     renderSlots();
+  }
+
+  // the ledges themselves, drawn in the same wood as the shelves in the dungeon art
+  function drawPlatforms(list, shadowsOnly) {
+    for (const pl of list) {
+      const w = pl.x2 - pl.x1, h = pl.th, x = pl.x1, y = pl.top;
+      if (shadowsOnly) {
+        ctx.save();
+        const sg = ctx.createLinearGradient(0, groundY - 30, 0, groundY + 6);
+        sg.addColorStop(0, "rgba(0,0,0,0)"); sg.addColorStop(0.62, "rgba(0,0,0,0.3)"); sg.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = sg; ctx.fillRect(x + 8, groundY - 30, w - 16, 36);
+        ctx.restore();
+        continue;
+      }
+      // iron brackets under the slab
+      const bh = Math.round(h * 1.7);
+      for (const k of [0.16, 0.84]) {
+        const bx = Math.round(x + w * k) - 5;
+        ctx.fillStyle = "#0d0000"; ctx.fillRect(bx - 1, y + h - 1, 12, bh + 2);
+        ctx.fillStyle = "#39404f"; ctx.fillRect(bx, y + h, 10, bh);
+        ctx.fillStyle = "#6b7484"; ctx.fillRect(bx + 2, y + h + 2, 3, bh - 4);
+      }
+      // plank body
+      ctx.fillStyle = "#0d0000"; ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+      ctx.fillStyle = "#c99450"; ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = "#ffc375"; ctx.fillRect(x, y, w, Math.max(3, Math.round(h * 0.3)));
+      ctx.fillStyle = "#8a5a28"; ctx.fillRect(x, y + h - Math.max(2, Math.round(h * 0.22)), w, Math.max(2, Math.round(h * 0.22)));
+      ctx.fillStyle = "rgba(56,28,6,0.8)";
+      const step = Math.max(24, Math.round(w / 7));
+      for (let px2 = x + step; px2 < x + w - 6; px2 += step) ctx.fillRect(Math.round(px2), y + 2, 2, h - 4);
+      ctx.fillStyle = "rgba(255,195,117,0.28)";
+      ctx.fillRect(x + 4, y + Math.round(h * 0.62), w - 8, 1);
+      // warm rim so a ledge reads as solid ground in the dark arena
+      ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.2;
+      ctx.fillStyle = "#f5b942"; ctx.fillRect(x, y - 3, w, 3); ctx.restore();
+    }
   }
 
   function drawBg() {
@@ -831,13 +929,14 @@
   function drawHero(x, y, f, sh, sw, hr, alpha = 1, ghost = false) {
     const sc = spriteScale();
     const moving = !!(input.l || input.r);
-    const air = player.z > 0.5;
+    const air = player.air;
     // 0..1 through the swing: the hero lunges forward on the strike frame and flares
     const p = ghost ? 0 : Math.max(0, Math.min(1, 1 - sw / SWING_T));
     const lunge = (!ghost && sw > 0) ? Math.sin(Math.PI * p) : 0;
     const img = air ? SPR.heroIdle : (lunge > 0 ? SPR.heroRun[2] : (moving ? SPR.heroRun[heroFrameIndex()] : SPR.heroIdle));
     if (!ghost) {
-      drawShadow(x, groundY, 22 * sc, Math.max(0.12, 0.42 - player.z / 700));
+      const surf = supportAt(x, player.z + 1);
+      drawShadow(x, groundY - surf, 22 * sc, Math.max(0.12, 0.42 - (player.z - surf) / 700));
     }
     drawSprite(img, x + f * 16 * lunge, y, f, sc * (1 + 0.06 * lunge), alpha, ghost ? 0 : (hr > 0 ? 0.9 : 0.5 * lunge));
     if (sh > 0) {
@@ -871,14 +970,14 @@
     const hk = Math.max(0, Math.min(1, en.hurt / 0.16));
     const ex = en.x + (hk > 0 ? Math.sin(t * 95) * 4 * hk : 0);
     const esc = sc * (1 - 0.08 * hk);
-    drawShadow(ex, groundY, 26 * sc, 0.45);
+    drawShadow(ex, feetE(), 26 * sc, 0.45);
     ctx.save();
     ctx.globalAlpha = 0.5 + 0.5 * hk; ctx.fillStyle = hk > 0 ? "#fff" : en.accent;
-    ctx.beginPath(); ctx.ellipse(ex, groundY - 2, 26 * sc, 7 * sc, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(ex, feetE() - 2, 26 * sc, 7 * sc, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
-    drawSprite(img, ex, groundY, en.facing, esc, 1, en.hurt > 0 ? 0.6 : 0);
-    if (en.slow > 0) { ctx.fillStyle = "#7dd3fc"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.fillText("❄ متجمد", en.x, groundY - 150 * sc); }
-    if (en.stun > 0) { ctx.fillStyle = "#fde047"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.fillText("⚡ مشلول", en.x, groundY - 168 * sc); }
+    drawSprite(img, ex, feetE(), en.facing, esc, 1, en.hurt > 0 ? 0.6 : 0);
+    if (en.slow > 0) { ctx.fillStyle = "#7dd3fc"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.fillText("❄ متجمد", en.x, feetE() - 150 * sc); }
+    if (en.stun > 0) { ctx.fillStyle = "#fde047"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.fillText("⚡ مشلول", en.x, feetE() - 168 * sc); }
   }
 
   // every new effect draws through here; layer 0 = ground, 1 = behind fighters, 2 = in front
@@ -997,11 +1096,21 @@
     ctx.save();
     if (shakeT > 0) ctx.translate((Math.random() - 0.5) * shakeMag * 2, (Math.random() - 0.5) * shakeMag * 2);
     drawBg();
+    drawPlatforms(platforms, true);
+    // a ledge the hero is standing under is drawn in front of him, so he passes behind it
+    const underPlat = pl => {
+      const lvl = groundY - pl.top;
+      const inside = (x, z) => x > pl.x1 - 6 && x < pl.x2 + 6 && z < lvl - 8;
+      return inside(player.x, player.z) || !!(enemy && enemy.hp > 0 && inside(enemy.x, enemy.z));
+    };
+    const front = platforms.filter(underPlat);
+    drawPlatforms(platforms.filter(pl => front.indexOf(pl) < 0), false);
     drawFx(0);
     drawFx(1);
     ghosts.forEach(g => drawHero(g.x, g.y, g.f, 0, 0, 0, Math.max(0, g.life / g.max) * 0.45, true));
     drawHero(player.x, player.y - player.z, player.facing, player.shield, player.swing, player.hurt);
     if (enemy && enemy.hp > 0) drawEnemy(enemy);
+    drawPlatforms(front, false);
     drawFx(2);
 
     waves.forEach(wv => {
@@ -1126,7 +1235,7 @@
 
   function reset() {
     paused = false; over = false; clearInput(); wave = 1; kills = 0; pendingLoot = null;
-    player.hp = player.maxHp; player.shield = 0; player.z = 0; player.vz = 0; player.x = Math.max(65, W * 0.22);
+    player.hp = player.maxHp; player.shield = 0; player.z = 0; player.vz = 0; player.air = false; player.x = Math.max(65, W * 0.22);
     player.pocket = [{ abilityId: "ember_slash", cd: 0 }, { abilityId: "wind_step", cd: 0 }, { abilityId: null, cd: 0 }];
     particles.length = slashes.length = waves.length = bolts.length = ghosts.length = floats.length = 0;
     beams.length = callouts.length = impacts.length = 0; slotPulse[0] = slotPulse[1] = slotPulse[2] = 0; powerFx.a = 0;
