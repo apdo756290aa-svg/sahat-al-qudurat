@@ -191,6 +191,7 @@
   let shakeT = 0, shakeMag = 0, flash = { a: 0, c: "#fff" }, hitstop = 0, vignette = null, arenaTop = 0;
 
   const particles = [], slashes = [], waves = [], bolts = [], ghosts = [], floats = [], motes = [], beams = [];
+  const fx = [], sparks = [];
   const slotPulse = [0, 0, 0];
   const input = { l: false, r: false };
   // a touch or key can get stuck when the tab loses focus or a panel opens; this releases it
@@ -250,6 +251,7 @@
   const callouts = [], impacts = [];
   const powerFx = { a: 0, c: "#fff" };
   function addCallout(txt, col) {
+    callouts.length = 0;
     const size = Math.max(18, Math.min(40, Math.min(W, H) * 0.075));
     const cy = Math.max(arenaTop + size * 1.2, groundY - 232 * spriteScale() - 16);
     callouts.push({ txt, c: col, x: W / 2, y: cy, size, life: 1.15, max: 1.15 });
@@ -274,13 +276,112 @@
     }
   }
   function addWave(x, y, c, maxR = 130, lw = 4) { waves.push({ x, y, c, r: 12, maxR, lw, life: 0.3, max: 0.3 }); }
-  function addBolt(x1, y1, x2, y2, c = "#facc15") {
+  function addBolt(x1, y1, x2, y2, c = "#facc15", opt) {
+    opt = opt || {};
+    const seg = opt.seg || 9, jag = opt.jag === undefined ? 34 : opt.jag;
     const pts = [];
-    for (let i = 0; i <= 7; i++) {
-      const k = i / 7;
-      pts.push({ x: x1 + (x2 - x1) * k + (i && i < 7 ? (Math.random() - 0.5) * 34 : 0), y: y1 + (y2 - y1) * k + (i && i < 7 ? (Math.random() - 0.5) * 24 : 0) });
+    for (let i = 0; i <= seg; i++) {
+      const k = i / seg, wob = i && i < seg ? jag : 0;
+      pts.push({ x: x1 + (x2 - x1) * k + (wob ? (Math.random() - 0.5) * wob : 0), y: y1 + (y2 - y1) * k + (wob ? (Math.random() - 0.5) * wob * 0.7 : 0) });
     }
-    bolts.push({ pts, c, life: 0.22, max: 0.22 });
+    const lf = opt.life || 0.22;
+    bolts.push({ pts, c, w: opt.w || 3, life: lf, max: lf });
+    for (let f = 0; f < (opt.fork || 0); f++) {
+      const i = 2 + Math.floor(Math.random() * Math.max(1, seg - 4));
+      const p0 = pts[i];
+      const ang = Math.atan2(y2 - y1, x2 - x1) + (Math.random() - 0.5) * 1.7;
+      const len = 40 + Math.random() * 80;
+      const fp = [], fs2 = 4;
+      for (let j = 0; j <= fs2; j++) {
+        const k = j / fs2;
+        fp.push({ x: p0.x + Math.cos(ang) * len * k + (j && j < fs2 ? (Math.random() - 0.5) * 18 : 0), y: p0.y + Math.sin(ang) * len * k + (j && j < fs2 ? (Math.random() - 0.5) * 18 : 0) });
+      }
+      bolts.push({ pts: fp, c, w: (opt.w || 3) * 0.55, life: lf * 0.75, max: lf * 0.75 });
+    }
+  }
+
+  // ===== magic fx toolkit: layered, additive, cheap enough for a phone =====
+  const easeOut = (g) => 1 - (1 - g) * (1 - g);
+  function addRing(x, y, o) {
+    o = o || {};
+    const dur = o.dur || 0.42;
+    fx.push({ kind: "ring", x, y, r0: o.r0 || 10, r1: o.r1 === undefined ? 140 : o.r1, c: o.c || "#ffffff",
+      lw: o.lw || 7, sq: o.sq === undefined ? 1 : o.sq, spin: o.spin || 0,
+      layer: o.layer === undefined ? 2 : o.layer, life: dur, max: dur });
+  }
+  function addSigil(x, y, c, r, dur, spin) {
+    fx.push({ kind: "sigil", x, y, r: r || 74, c: c || "#38bdf8", sq: 0.32, rot: Math.random() * 6,
+      spin: spin || 2.2, life: dur || 0.85, max: dur || 0.85, layer: 0 });
+  }
+  function addShards(x, y, c, c2, n, spd, dur, grav) {
+    for (let i = 0; i < n; i++) {
+      const an = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+      const sp = spd * (0.45 + Math.random() * 0.75);
+      const d = (dur || 0.7) * (0.7 + Math.random() * 0.6);
+      fx.push({ kind: "shard", x: x + (Math.random() - 0.5) * 46, y, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp,
+        g: grav === undefined ? 900 : grav, rot: Math.random() * 6.28, vrot: (Math.random() - 0.5) * 9,
+        s: 5 + Math.random() * 7, c, c2, life: d, max: d, layer: 2 });
+    }
+  }
+  function addCracks(x, y, c, n, len, dur) {
+    const branches = [];
+    for (let i = 0; i < n; i++) {
+      const pts = [{ x: 0, y: 0 }];
+      let cx = 0, cy = 0, ang = (i / n) * Math.PI * 2 + Math.random() * 0.5;
+      for (let j = 0; j < 4; j++) {
+        ang += (Math.random() - 0.5) * 0.7;
+        const step = (len / 4) * (0.6 + Math.random() * 0.7);
+        cx += Math.cos(ang) * step; cy += Math.sin(ang) * step * 0.34;
+        pts.push({ x: cx, y: cy });
+      }
+      branches.push(pts);
+    }
+    fx.push({ kind: "crack", x, y, branches, c, life: dur || 1.0, max: dur || 1.0, layer: 0 });
+  }
+  function addStreaks(x, y, c, n, dir) {
+    for (let i = 0; i < n; i++) {
+      const an = Math.random() * Math.PI * 2, sp = 90 + Math.random() * 230;
+      const d = 0.18 + Math.random() * 0.2;
+      fx.push({ kind: "streak", x: x + (Math.random() - 0.5) * 30, y: y + (Math.random() - 0.5) * 64,
+        vx: Math.cos(an) * sp - (dir || 0) * 70, vy: Math.sin(an) * sp, c, len: 12 + Math.random() * 34,
+        life: d, max: d, layer: 2 });
+    }
+  }
+  function addMist(x, y, c, n, dur) {
+    for (let i = 0; i < n; i++) {
+      const an = Math.random() * Math.PI * 2, sp = 20 + Math.random() * 70;
+      const d = (dur || 0.7) * (0.7 + Math.random() * 0.6);
+      fx.push({ kind: "mist", x: x + Math.cos(an) * 16, y: y + Math.sin(an) * 10, vx: Math.cos(an) * sp,
+        vy: -20 - Math.random() * 45, r: 16 + Math.random() * 26, c, life: d, max: d, layer: 2 });
+    }
+  }
+  function addSparks(x, y, c, n, vMin, vMax, g, sz) {
+    for (let i = 0; i < n; i++) {
+      const ang = Math.random() * Math.PI * 2, spd = vMin + Math.random() * (vMax - vMin);
+      const d = 0.3 + Math.random() * 0.45;
+      sparks.push({ x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 40, g: g || 0, c,
+        sz: 1.6 + Math.random() * (sz || 2.6), life: d, max: d });
+    }
+  }
+  function addScorch(x, c, w, dur) {
+    fx.push({ kind: "scorch", x, y: groundY + 2, w: w || 60, c, life: dur || 1.7, max: dur || 1.7, layer: 0 });
+  }
+  function addAura(x, y, c, r, dur) {
+    fx.push({ kind: "aura", x, y, r: r || 58, c, life: dur || 0.35, max: dur || 0.35, layer: 1 });
+  }
+  function addVortex(x, y, c, c2, dur) {
+    fx.push({ kind: "vortex", x, y, c, c2: c2 || c, life: dur || 0.5, max: dur || 0.5, layer: 2 });
+  }
+  function addTendrils(x, y, c, n) {
+    for (let i = 0; i < n; i++) {
+      const d = 0.35 + Math.random() * 0.22;
+      fx.push({ kind: "tendril", x, y, an: (i / n) * Math.PI * 2 + Math.random() * 0.4,
+        len: 60 + Math.random() * 95, c, life: d, max: d, layer: 2 });
+    }
+  }
+  function addOrb(x, y, tx, ty, c, c2, dur, size, onHit, track) {
+    fx.push({ kind: "orb", x, y, x0: x, y0: y, tx, ty, c, c2: c2 || "#ffffff", size: size || 14,
+      onHit, track: !!track, life: dur || 0.26, max: dur || 0.26, layer: 2 });
   }
 
   function resize() {
@@ -427,51 +528,118 @@
     else if (syn) { banner(`⚡ تناغم قدرات! ${ab.name} +35%`, 1500); flashScreen(ab.color, 0.22); }
     else flashScreen(ab.color, 0.12);
 
+    // the way the hero is squared up to the enemy; every effect reads from this
+    const toward = (enemy && enemy.hp > 0) ? (Math.sign(enemy.x - player.x) || player.facing) : player.facing;
+
     if (ab.id === "wind_step") {
-      const sx = player.x;
-      const tx = Math.max(45, Math.min(W - 45, player.x + player.facing * 155));
-      for (let i = 1; i <= 4; i++) ghosts.push({ x: sx + (tx - sx) * (i / 5), y: player.y, f: player.facing, c: "#34d399", life: 0.26, max: 0.26 });
-      player.x = tx;
-      // the dash stops at the enemy instead of teleporting through it and leaving you facing away
+      // the leap aims at the enemy and stops one body-length short, so it never passes through
+      const sx = player.x, dd = toward;
+      let tx = sx + dd * 155;
       if (enemy && enemy.hp > 0) {
-        const g2 = player.x - enemy.x;
-        if (Math.abs(g2) < 64) player.x = Math.max(45, Math.min(W - 45, enemy.x + (g2 >= 0 ? 64 : -64)));
+        const near = enemy.x - dd * 64;
+        if ((near - sx) * dd > 0) { if ((sx + dd * 155 - enemy.x) * dd > 0) tx = near; }
+        else tx = sx;
       }
-      addWave(player.x, groundY - 35, "#34d399", 105, 4);
-      addParticles(player.x, groundY - 35, "#6ee7b7", 26, 90, 320, 80, 4);
-      beams.push({ x1: sx, y1: groundY - 40, x2: player.x, y2: groundY - 40, c: "#34d399", life: 0.2, max: 0.2 });
+      tx = Math.max(45, Math.min(W - 45, tx));
+      for (let i = 1; i <= 6; i++) ghosts.push({ x: sx + (tx - sx) * (i / 7), y: player.y, f: dd, c: "#34d399", life: 0.3, max: 0.3 });
+      player.x = tx; player.facing = dd;
+      addStreaks(sx, groundY - 44, "#6ee7b7", 14, dd);
+      beams.push({ x1: sx, y1: groundY - 44, x2: tx, y2: groundY - 44, c: "#34d399", life: 0.26, max: 0.26, w: 1.2 });
+      addRing(tx, groundY - 2, { r0: 14, r1: 130, c: "#34d399", sq: 0.3, lw: 7, layer: 0, dur: 0.5 });
+      addRing(tx, groundY - 46, { r0: 10, r1: 96, c: "#a7f3d0", lw: 5, dur: 0.34 });
+      addVortex(tx, groundY - 44, "#34d399", "#a7f3d0", 0.55);
+      addSparks(tx, groundY - 42, "#6ee7b7", 24, 120, 340, -40, 2.6);
+      addMist(tx, groundY - 32, "#34d399", 6, 0.55);
+      addAura(tx, groundY - 46, "#34d399", 56, 0.34);
     } else if (ab.id === "frost_ward") {
       player.shield = Math.min(40, player.shield + 18);
       enemy.slow = 2.6;
-      addWave(player.x, groundY - 36, "#38bdf8", 145, 6);
-      addImpact(player.x, groundY - 46, "#38bdf8", 1.25);
-      addParticles(enemy.x, groundY - 40, "#7dd3fc", 30, 70, 260, 140, 4);
-      beams.push({ x1: player.x, y1: groundY - 40, x2: enemy.x, y2: groundY - 42, c: "#7dd3fc", life: 0.26, max: 0.26 });
+      addSigil(player.x, groundY - 2, "#7dd3fc", 98, 1.0, 2.6);
+      addRing(player.x, groundY - 4, { r0: 16, r1: 132, c: "#38bdf8", sq: 0.3, lw: 7, layer: 0, dur: 0.55 });
+      addRing(player.x, groundY - 44, { r0: 12, r1: 90, c: "#bae6fd", lw: 5, dur: 0.4 });
+      addShards(player.x, groundY - 8, "#38bdf8", "#e0f2fe", 14, 250, 0.55, 700);
+      addMist(player.x, groundY - 36, "#7dd3fc", 7, 0.7);
+      addSparks(player.x, groundY - 44, "#bae6fd", 22, 90, 300, -60, 2.4);
+      addRing(player.x, groundY - 46, { r0: 8, r1: 104, c: "#bae6fd", lw: 6, dur: 0.34 });
+      addAura(player.x, groundY - 46, "#7dd3fc", 62, 0.4);
+      beams.push({ x1: player.x, y1: groundY - 46, x2: enemy.x, y2: groundY - 44, c: "#7dd3fc", life: 0.34, max: 0.34, w: 1.5 });
+      for (let i = 0; i <= 8; i++) {
+        const k = i / 8;
+        addSparks(player.x + (enemy.x - player.x) * k, groundY - 46 - Math.sin(k * Math.PI) * 14, "#e0f2fe", 2, 26, 90, -30, 1.8);
+      }
+      addSigil(enemy.x, groundY - 2, "#7dd3fc", 76, 0.9, -2.2);
+      addShards(enemy.x, groundY - 6, "#38bdf8", "#f0f9ff", 10, 200, 0.6, 620);
+      addRing(enemy.x, groundY - 4, { r0: 10, r1: 96, c: "#7dd3fc", sq: 0.32, lw: 5, layer: 0, dur: 0.45 });
+      addMist(enemy.x, groundY - 42, "#7dd3fc", 6, 0.8);
+      addScorch(player.x, "#0e7490", 70, 2.0);
+      addScorch(enemy.x, "#0e7490", 58, 1.8);
+      addImpact(enemy.x, groundY - 50, "#bae6fd", 1.2);
     } else if (ab.id === "void_pulse") {
       enemy.x = Math.max(45, Math.min(W - 45, enemy.x + Math.sign(player.x - enemy.x) * 72));
-      addWave(enemy.x, groundY - 40, "#c084fc", 165, 6);
-      addParticles(enemy.x, groundY - 40, "#e879f9", 32, 60, 300, -40, 4);
-      beams.push({ x1: player.x, y1: groundY - 48, x2: enemy.x, y2: groundY - 42, c: "#c084fc", life: 0.3, max: 0.3 });
+      addAura(player.x, groundY - 46, "#c084fc", 58, 0.36);
+      addRing(player.x, groundY - 50, { r0: 8, r1: 58, c: "#e879f9", lw: 5, dur: 0.28 });
+      addStreaks(enemy.x, groundY - 50, "#c084fc", 12, Math.sign(player.x - enemy.x) || 1);
+      addOrb(player.x + player.facing * 34, groundY - 52, enemy.x, groundY - 50, "#c084fc", "#f5d0fe", 0.27, 15, () => {
+        addRing(enemy.x, groundY - 50, { r0: 108, r1: 8, c: "#c084fc", lw: 8, dur: 0.36 });
+        addRing(enemy.x, groundY - 50, { r0: 6, r1: 155, c: "#e879f9", lw: 6, dur: 0.5 });
+        addRing(enemy.x, groundY - 2, { r0: 10, r1: 132, c: "#c084fc", sq: 0.3, lw: 6, layer: 0, dur: 0.5 });
+        addSparks(enemy.x, groundY - 50, "#f0abfc", 28, 140, 420, 40, 2.8);
+        addSparks(enemy.x, groundY - 50, "#7c3aed", 16, 60, 200, -90, 3.6);
+        addMist(enemy.x, groundY - 46, "#a855f7", 7, 0.7);
+        addTendrils(enemy.x, groundY - 50, "#c084fc", 7);
+        addImpact(enemy.x, groundY - 50, "#e879f9", 1.5);
+        addScorch(enemy.x, "#3b0764", 68, 1.8);
+      }, true);
     } else if (ab.id === "thunder_arc") {
       enemy.stun = 0.8;
-      addBolt(player.x + player.facing * 24, groundY - 45, enemy.x, groundY - 42, "#facc15");
-      addBolt(enemy.x, 30, enemy.x, groundY - 42, "#fef08a");
-      addParticles(enemy.x, groundY - 42, "#fde047", 28, 120, 360, 180, 4);
-      flashScreen("#fef9c3", 0.3);
+      addAura(player.x, groundY - 46, "#facc15", 54, 0.3);
+      addBolt(player.x + player.facing * 26, groundY - 48, enemy.x, groundY - 46, "#facc15", { w: 5, life: 0.3, fork: 3, jag: 40 });
+      addBolt(enemy.x, -20, enemy.x, groundY - 44, "#fef08a", { w: 7, life: 0.34, fork: 4, seg: 12, jag: 46 });
+      addBolt(enemy.x, groundY - 5, enemy.x + 95, groundY - 5, "#fde047", { w: 3, life: 0.26, seg: 6, jag: 20 });
+      addBolt(enemy.x, groundY - 5, enemy.x - 95, groundY - 5, "#fde047", { w: 3, life: 0.26, seg: 6, jag: 20 });
+      addRing(enemy.x, groundY - 4, { r0: 8, r1: 145, c: "#facc15", sq: 0.3, lw: 7, layer: 0, dur: 0.5 });
+      addRing(enemy.x, groundY - 46, { r0: 10, r1: 112, c: "#fef08a", lw: 6, dur: 0.36 });
+      addSparks(enemy.x, groundY - 46, "#fde047", 32, 160, 460, 120, 2.8);
+      addSparks(enemy.x, groundY - 46, "#fffbeb", 14, 60, 180, -20, 2);
+      addImpact(enemy.x, groundY - 50, "#fde047", 1.5);
+      addScorch(enemy.x, "#3f2a05", 64, 1.6);
+      flashScreen("#fef9c3", 0.32);
     } else if (ab.id === "iron_quake") {
-      addWave(player.x + player.facing * 60, groundY, "#eab308", 160, 6);
-      addParticles(player.x + player.facing * 60, groundY - 8, "#fde047", 34, 100, 380, 500, 5);
-      addImpact(player.x + player.facing * 60, groundY - 14, "#eab308", 1.4);
+      const ix = player.x + player.facing * 72;
+      addCracks(ix, groundY - 2, "#fde047", 7, 155, 1.0);
+      addRing(ix, groundY - 2, { r0: 12, r1: 195, c: "#eab308", sq: 0.26, lw: 9, layer: 0, dur: 0.6 });
+      addRing(ix, groundY - 4, { r0: 8, r1: 122, c: "#fde047", sq: 0.3, lw: 5, layer: 0, dur: 0.42 });
+      addShards(ix, groundY - 8, "#3f3f46", "#fde047", 16, 430, 0.9, 900);
+      addParticles(ix, groundY - 8, "#a16207", 26, 120, 420, 620, 6);
+      addMist(ix, groundY - 12, "#ca8a04", 8, 0.9);
+      addSparks(ix, groundY - 8, "#fde047", 26, 140, 460, 420, 2.8);
+      addImpact(ix, groundY - 16, "#eab308", 1.6);
+      addScorch(ix, "#422006", 78, 2.2);
+      shake(14, 0.3);
     } else if (ab.id === "ember_slash") {
-      slashes.push({ x: player.x + player.facing * 56, y: groundY - 38, f: player.facing, r: 78, c: "#f97316", g: "#fef08a", life: 0.26, max: 0.26 });
-      addParticles(player.x + player.facing * 60, groundY - 38, "#fb923c", 32, 100, 340, 120, 4);
+      const bx = player.x + player.facing * 58;
+      slashes.push({ x: bx, y: groundY - 38, f: player.facing, r: 94, c: "#ea580c", g: "#fde68a", life: 0.34, max: 0.34, teeth: true });
+      addAura(player.x, groundY - 46, "#f97316", 56, 0.34);
+      addSparks(bx, groundY - 40, "#fb923c", 34, 120, 400, -70, 2.8);
+      addSparks(bx, groundY - 40, "#fef08a", 16, 80, 240, -120, 2);
+      addRing(enemy.x, groundY - 2, { r0: 10, r1: 124, c: "#f97316", sq: 0.3, lw: 6, layer: 0, dur: 0.5 });
+      addMist(enemy.x, groundY - 44, "#ea580c", 6, 0.6);
+      addScorch(enemy.x, "#7c2d12", 62, 1.8);
+      addImpact(enemy.x, groundY - 50, "#fb923c", 1.3);
     }
 
     if (Math.abs(enemy.x - player.x) <= ab.range) {
       shake(syn ? 12 : 8, 0.2); hitstop = syn ? 0.06 : 0.04;
       dmgEnemy(dmg, ab.name, ab.glow, syn);
       if (ab.id === "ember_slash") {
-        setTimeout(() => { if (enemy && enemy.hp > 0 && !over) { addParticles(enemy.x, groundY - 42, "#f97316", 10, 40, 140, -60, 4); dmgEnemy(8, "حرق الجمر", "#fb923c", false); } }, 360);
+        setTimeout(() => {
+          if (enemy && enemy.hp > 0 && !over) {
+            addParticles(enemy.x, groundY - 42, "#f97316", 14, 40, 150, -60, 4);
+            addSparks(enemy.x, groundY - 44, "#fdba74", 16, 40, 150, -180, 2.4);
+            addRing(enemy.x, groundY - 44, { r0: 8, r1: 76, c: "#f97316", lw: 4, dur: 0.32 });
+            dmgEnemy(8, "حرق الجمر", "#fb923c", false);
+          }
+        }, 360);
       }
     } else addFloat(player.x, groundY - 84, "خارج المدى!", "#94a3b8", 0.95);
     renderSlots();
@@ -606,6 +774,23 @@
     for (let i = callouts.length - 1; i >= 0; i--) { callouts[i].life -= dt; if (callouts[i].life <= 0) callouts.splice(i, 1); }
     for (let i = impacts.length - 1; i >= 0; i--) { impacts[i].life -= dt; if (impacts[i].life <= 0) impacts.splice(i, 1); }
     for (let i = beams.length - 1; i >= 0; i--) { beams[i].life -= dt; if (beams[i].life <= 0) beams.splice(i, 1); }
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const o = fx[i]; o.life -= dt;
+      if (o.kind === "orb") {
+        if (o.track && enemy && enemy.hp > 0) { o.tx = enemy.x; o.ty = groundY - 50; }
+        const k = Math.min(1, 1 - o.life / o.max);
+        o.x = o.x0 + (o.tx - o.x0) * k; o.y = o.y0 + (o.ty - o.y0) * k - Math.sin(k * Math.PI) * 26;
+      } else if (o.kind === "shard") {
+        o.vy += o.g * dt; o.x += o.vx * dt; o.y += o.vy * dt; o.rot += o.vrot * dt;
+        if (o.y > groundY) { o.y = groundY; o.vy *= -0.35; o.vx *= 0.6; }
+      } else if (o.kind === "mist") { o.x += o.vx * dt; o.y += o.vy * dt; o.vx *= 0.9; o.vy *= 0.96; }
+      else if (o.kind === "streak") { o.x += o.vx * dt; o.y += o.vy * dt; }
+      if (o.life <= 0) { if (o.kind === "orb" && o.onHit) o.onHit(); fx.splice(i, 1); }
+    }
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i]; s.life -= dt; s.vy += s.g * dt; s.x += s.vx * dt; s.y += s.vy * dt;
+      if (s.life <= 0) sparks.splice(i, 1);
+    }
     for (let i = 0; i < 3; i++) slotPulse[i] = Math.max(0, slotPulse[i] - dt);
     if (powerFx.a > 0) powerFx.a = Math.max(0, powerFx.a - dt * 2.4);
     motes.forEach(m => { m.y += m.vy * dt; if (m.y < -10) { m.y = groundY - 8; m.x = Math.random() * W; } });
@@ -656,8 +841,23 @@
     }
     drawSprite(img, x + f * 16 * lunge, y, f, sc * (1 + 0.06 * lunge), alpha, ghost ? 0 : (hr > 0 ? 0.9 : 0.5 * lunge));
     if (sh > 0) {
-      ctx.save(); ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.85;
-      ctx.beginPath(); ctx.arc(x, y - 42 * sc, 30 * sc, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      // frosted dome: hexagonal facets, brighter as the shield takes hits
+      const cy = y - 44 * sc, R = 34 * sc, pulse = 0.55 + 0.2 * Math.sin(t * 5);
+      ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.translate(x, cy);
+      const dg = ctx.createLinearGradient(0, -R, 0, R);
+      dg.addColorStop(0, "rgba(125,211,252,0.22)"); dg.addColorStop(1, "rgba(56,189,248,0.04)");
+      ctx.fillStyle = dg; ctx.globalAlpha = pulse;
+      ctx.beginPath();
+      for (let i = 0; i <= 6; i++) { const an = -Math.PI / 2 + i * Math.PI / 3; const px = Math.cos(an) * R * 0.82, py = Math.sin(an) * R; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#7dd3fc"; ctx.lineWidth = 2; ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      for (let i = 0; i <= 6; i++) { const an = -Math.PI / 2 + i * Math.PI / 3; const px = Math.cos(an) * R * 0.82, py = Math.sin(an) * R; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+      ctx.closePath(); ctx.stroke();
+      ctx.globalAlpha = 0.5; ctx.lineWidth = 1.2; ctx.beginPath();
+      for (let i = 0; i < 6; i++) { const an = -Math.PI / 2 + i * Math.PI / 3; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(an) * R * 0.82, Math.sin(an) * R); }
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -676,18 +876,133 @@
     ctx.globalAlpha = 0.5 + 0.5 * hk; ctx.fillStyle = hk > 0 ? "#fff" : en.accent;
     ctx.beginPath(); ctx.ellipse(ex, groundY - 2, 26 * sc, 7 * sc, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
-    drawSprite(img, ex, groundY, en.facing, esc, 1, en.hurt > 0 ? 1 : 0);
+    drawSprite(img, ex, groundY, en.facing, esc, 1, en.hurt > 0 ? 0.6 : 0);
     if (en.slow > 0) { ctx.fillStyle = "#7dd3fc"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.fillText("❄ متجمد", en.x, groundY - 150 * sc); }
     if (en.stun > 0) { ctx.fillStyle = "#fde047"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center"; ctx.fillText("⚡ مشلول", en.x, groundY - 168 * sc); }
+  }
+
+  // every new effect draws through here; layer 0 = ground, 1 = behind fighters, 2 = in front
+  function drawFx(layer) {
+    for (const o of fx) {
+      if (o.layer !== layer) continue;
+      const a = Math.max(0, o.life / o.max), g = 1 - a;
+      ctx.save();
+      if (o.kind === "ring") {
+        const r = o.r0 + (o.r1 - o.r0) * easeOut(g);
+        ctx.translate(o.x, o.y); ctx.scale(1, o.sq); if (o.spin) ctx.rotate(o.spin * g);
+        ctx.globalCompositeOperation = "lighter"; ctx.strokeStyle = o.c;
+        ctx.globalAlpha = a * 0.4; ctx.lineWidth = o.lw * 2.2 * a;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = a * 0.95; ctx.lineWidth = o.lw * a;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = a * 0.8; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = Math.max(1.2, o.lw * 0.3 * a);
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+      } else if (o.kind === "sigil") {
+        const rr = o.r * (0.55 + 0.45 * easeOut(Math.min(1, g * 2.4)));
+        ctx.translate(o.x, o.y); ctx.scale(1, o.sq); ctx.rotate(o.rot + g * o.spin);
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = a * 0.13; ctx.fillStyle = o.c;
+        ctx.beginPath(); ctx.arc(0, 0, rr * 0.95, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = a * 0.85; ctx.strokeStyle = o.c; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 12; i++) {
+          const an = i * Math.PI / 6, r1 = rr * 0.76, r2 = rr * (i % 3 ? 0.92 : 1);
+          ctx.beginPath(); ctx.moveTo(Math.cos(an) * r1, Math.sin(an) * r1); ctx.lineTo(Math.cos(an) * r2, Math.sin(an) * r2); ctx.stroke();
+        }
+        ctx.globalAlpha = a * 0.6; ctx.lineWidth = 2; ctx.beginPath();
+        for (let i = 0; i <= 3; i++) {
+          const an = -Math.PI / 2 + i * Math.PI * 2 / 3, px = Math.cos(an) * rr * 0.66, py = Math.sin(an) * rr * 0.66;
+          i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+        }
+        ctx.stroke();
+      } else if (o.kind === "shard") {
+        ctx.translate(o.x, o.y); ctx.rotate(o.rot);
+        ctx.globalAlpha = Math.min(1, a * 1.5); ctx.fillStyle = o.c;
+        ctx.fillRect(-o.s * 0.5, -o.s, o.s, o.s * 2);
+        ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = a * 0.85; ctx.fillStyle = o.c2;
+        ctx.fillRect(-o.s * 0.22, -o.s * 0.85, o.s * 0.44, o.s * 1.25);
+      } else if (o.kind === "crack") {
+        ctx.translate(o.x, o.y); ctx.lineCap = "round"; ctx.lineJoin = "round";
+        ctx.globalAlpha = a * 0.9; ctx.strokeStyle = "rgba(3,5,9,0.9)"; ctx.lineWidth = 6;
+        for (const br of o.branches) { ctx.beginPath(); br.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.stroke(); }
+        ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = a * 0.8; ctx.strokeStyle = o.c; ctx.lineWidth = 2;
+        for (const br of o.branches) { ctx.beginPath(); br.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.stroke(); }
+      } else if (o.kind === "scorch") {
+        const rr = o.w * (0.8 + 0.3 * easeOut(g));
+        ctx.translate(o.x, o.y); ctx.scale(1, 0.3);
+        ctx.fillStyle = o.c;
+        ctx.globalAlpha = a * 0.22; ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = a * 0.18; ctx.beginPath(); ctx.arc(0, 0, rr * 0.62, 0, Math.PI * 2); ctx.fill();
+        ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = a * 0.12;
+        ctx.beginPath(); ctx.arc(0, 0, rr * 0.34, 0, Math.PI * 2); ctx.fill();
+      } else if (o.kind === "streak") {
+        ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = a * 0.8; ctx.strokeStyle = o.c;
+        ctx.lineWidth = 2.2; ctx.lineCap = "round";
+        const k = o.len / (Math.hypot(o.vx, o.vy) || 1);
+        ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(o.x - o.vx * k, o.y - o.vy * k); ctx.stroke();
+      } else if (o.kind === "mist") {
+        const rr = o.r * (0.7 + 0.6 * g);
+        ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = o.c;
+        ctx.globalAlpha = a * 0.13; ctx.beginPath(); ctx.arc(o.x, o.y, rr, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = a * 0.1; ctx.beginPath(); ctx.arc(o.x, o.y, rr * 0.6, 0, Math.PI * 2); ctx.fill();
+      } else if (o.kind === "aura") {
+        const rr = o.r * (0.7 + 0.5 * easeOut(g));
+        ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = o.c;
+        ctx.globalAlpha = a * 0.2; ctx.beginPath(); ctx.ellipse(o.x, o.y, rr * 0.7, rr, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = a * 0.35; ctx.strokeStyle = o.c; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(o.x, o.y, rr * 0.7, rr, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (o.kind === "orb") {
+        ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round";
+        ctx.globalAlpha = a * 0.45; ctx.strokeStyle = o.c; ctx.lineWidth = o.size * 1.2;
+        ctx.beginPath(); ctx.moveTo(o.x - (o.tx - o.x0) * 0.07, o.y - (o.ty - o.y0) * 0.07); ctx.lineTo(o.x, o.y); ctx.stroke();
+        ctx.globalAlpha = a * 0.3; ctx.fillStyle = o.c;
+        ctx.beginPath(); ctx.arc(o.x, o.y, o.size * 1.8, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = a * 0.95;
+        ctx.beginPath(); ctx.arc(o.x, o.y, o.size, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = a; ctx.fillStyle = o.c2;
+        ctx.beginPath(); ctx.arc(o.x, o.y, o.size * 0.45, 0, Math.PI * 2); ctx.fill();
+      } else if (o.kind === "vortex") {
+        ctx.translate(o.x, o.y); ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round";
+        for (let i = 0; i < 4; i++) {
+          const rr = 26 + i * 16 + 18 * easeOut(g), an = g * 7 + i * 1.7;
+          ctx.globalAlpha = a * (0.7 - i * 0.13); ctx.strokeStyle = i % 2 ? o.c2 : o.c;
+          ctx.lineWidth = 4 - i * 0.6;
+          ctx.beginPath(); ctx.ellipse(0, -i * 15, rr, rr * 0.4, 0, an, an + 1.9); ctx.stroke();
+        }
+      } else if (o.kind === "tendril") {
+        ctx.translate(o.x, o.y); ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round";
+        const L = o.len * easeOut(Math.min(1, g * 1.6));
+        ctx.globalAlpha = a * 0.8; ctx.strokeStyle = o.c; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(0, 0);
+        for (let i = 1; i <= 5; i++) { const k = i / 5, an = o.an + Math.sin(k * 5 + g * 4) * 0.5; ctx.lineTo(Math.cos(an) * L * k, Math.sin(an) * L * k); }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (layer === 2) {
+      ctx.save(); ctx.globalCompositeOperation = "lighter";
+      for (const s of sparks) {
+        const a2 = Math.max(0, s.life / s.max);
+        ctx.globalAlpha = a2 * 0.9; ctx.fillStyle = s.c;
+        ctx.fillRect(s.x - s.sz * 0.5, s.y - s.sz * 0.5, s.sz, s.sz);
+        ctx.globalAlpha = a2 * 0.32;
+        ctx.fillRect(s.x - s.sz, s.y - s.sz, s.sz * 2, s.sz * 2);
+      }
+      ctx.restore();
+    }
   }
 
   function draw() {
     ctx.save();
     if (shakeT > 0) ctx.translate((Math.random() - 0.5) * shakeMag * 2, (Math.random() - 0.5) * shakeMag * 2);
     drawBg();
+    drawFx(0);
+    drawFx(1);
     ghosts.forEach(g => drawHero(g.x, g.y, g.f, 0, 0, 0, Math.max(0, g.life / g.max) * 0.45, true));
     drawHero(player.x, player.y - player.z, player.facing, player.shield, player.swing, player.hurt);
     if (enemy && enemy.hp > 0) drawEnemy(enemy);
+    drawFx(2);
 
     waves.forEach(wv => {
       const a = Math.max(0, wv.life / wv.max);
@@ -696,17 +1011,40 @@
     });
 
     slashes.forEach(sl => {
-      const a = Math.max(0, sl.life / sl.max);
-      ctx.save(); ctx.globalAlpha = a; ctx.translate(sl.x, sl.y); if (sl.f < 0) ctx.scale(-1, 1);
-      ctx.strokeStyle = sl.c; ctx.lineWidth = 9 * a; ctx.beginPath(); ctx.arc(0, 0, sl.r, -1, 1); ctx.stroke();
-      ctx.strokeStyle = sl.g; ctx.lineWidth = 3 * a; ctx.beginPath(); ctx.arc(3, 0, sl.r * 0.9, -0.8, 0.8); ctx.stroke();
+      const a = Math.max(0, sl.life / sl.max), g = 1 - a, grow = 0.84 + 0.26 * easeOut(g);
+      const R = sl.r * grow;
+      ctx.save(); ctx.translate(sl.x, sl.y); if (sl.f < 0) ctx.scale(-1, 1);
+      ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round";
+      ctx.globalAlpha = a * 0.35; ctx.strokeStyle = sl.c; ctx.lineWidth = 24 * a;
+      ctx.beginPath(); ctx.arc(0, 0, R, -1.2, 1.2); ctx.stroke();
+      ctx.globalAlpha = a * 0.95; ctx.lineWidth = 11 * a;
+      ctx.beginPath(); ctx.arc(0, 0, R, -1.05, 1.05); ctx.stroke();
+      ctx.globalAlpha = a; ctx.strokeStyle = sl.g; ctx.lineWidth = 5 * a;
+      ctx.beginPath(); ctx.arc(2, 0, R * 0.9, -0.85, 0.85); ctx.stroke();
+      ctx.globalAlpha = a * 0.9; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(2, 0, R * 0.9, -0.7, 0.7); ctx.stroke();
+      if (sl.teeth) {
+        ctx.globalAlpha = a * 0.9; ctx.strokeStyle = sl.g; ctx.lineWidth = 3;
+        for (let i = 0; i < 8; i++) {
+          const an = -1 + i * (2 / 7), fl = (0.5 + 0.5 * Math.sin(i * 2.3 + g * 9)) * 26;
+          ctx.beginPath(); ctx.moveTo(Math.cos(an) * R, Math.sin(an) * R);
+          ctx.lineTo(Math.cos(an + 0.06) * (R + fl), Math.sin(an + 0.06) * (R + fl));
+          ctx.stroke();
+        }
+      }
       ctx.restore();
     });
 
     bolts.forEach(b => {
       const a = Math.max(0, b.life / b.max);
-      ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = b.c; ctx.lineWidth = 3;
-      ctx.beginPath(); b.pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.restore();
+      ctx.save(); ctx.globalAlpha = a; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      const bw = b.w || 3;
+      ctx.strokeStyle = b.c; ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = a * 0.45;
+      ctx.lineWidth = bw * 3.2; ctx.beginPath(); b.pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+      ctx.globalAlpha = a; ctx.lineWidth = bw; ctx.beginPath(); b.pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+      ctx.strokeStyle = "#ffffff"; ctx.globalAlpha = a * 0.9; ctx.lineWidth = Math.max(1, bw * 0.4);
+      ctx.beginPath(); b.pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+      ctx.restore();
     });
 
     particles.forEach(p => {
@@ -719,7 +1057,7 @@
     beams.forEach(bm => {
       const a = Math.max(0, bm.life / bm.max);
       ctx.save(); ctx.globalAlpha = a * 0.9; ctx.lineCap = "round";
-      ctx.strokeStyle = bm.c; ctx.lineWidth = 12 * a;
+      ctx.strokeStyle = bm.c; ctx.lineWidth = 12 * a * (bm.w || 1);
       ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke();
       ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3.5 * a;
       ctx.beginPath(); ctx.moveTo(bm.x1, bm.y1); ctx.lineTo(bm.x2, bm.y2); ctx.stroke();
@@ -729,6 +1067,13 @@
     impacts.forEach(im => {
       const a = Math.max(0, im.life / im.max), g = 1 - a;
       ctx.save(); ctx.translate(im.x, im.y); ctx.globalAlpha = a;
+      ctx.globalCompositeOperation = "lighter";
+      const fr = (10 + 22 * easeOut(Math.min(1, g * 2.6))) * im.k;
+      ctx.fillStyle = im.c; ctx.globalAlpha = a * a * a * 0.42;
+      ctx.beginPath(); ctx.arc(0, 0, fr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff"; ctx.globalAlpha = a * a * a * 0.4;
+      ctx.beginPath(); ctx.arc(0, 0, fr * 0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = a;
       ctx.strokeStyle = im.c; ctx.lineWidth = 6 * a * im.k;
       ctx.beginPath(); ctx.arc(0, 0, (12 + 48 * g) * im.k, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2 * a; ctx.globalAlpha = a * 0.8;
